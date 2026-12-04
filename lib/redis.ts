@@ -52,6 +52,7 @@ export const REDIS_KEYS = {
   PAYMENTS: (orderId: string) => `dentsweb:payments:${orderId}`,
   ONLINE_LEARNERS: "dentsweb:learners:online",
   PASSWORD_RESETS: "dentsweb:password_resets",
+  PASSWORD_RESET_TOKEN: (tokenHash: string) => `dentsweb:reset_token:${tokenHash}`,
   ANALYTICS: "dentsweb:analytics",
 };
 

@@ -9,6 +9,8 @@ import {
   findUserByEmail,
   incrementDiscountUsage,
 } from "@/lib/storage";
+import { sendTransactionalEmail } from "@/lib/mailer";
+import { renderPaymentSuccessEmail } from "@/lib/email-templates";
 
 export async function GET() {
   return NextResponse.json(
@@ -103,6 +105,22 @@ export async function POST(req: Request) {
           memberId: `DWM-${year}-${Math.floor(1000 + Math.random() * 9000)}`,
           licenseType: "LIFETIME PRO · DENTSWEB REMOTION",
           joinedDate: paidAt.slice(0, 10),
+        });
+      }
+
+      if (!wasAlreadyCompleted) {
+        const paymentEmail = renderPaymentSuccessEmail({
+          customerName: existingPayment.customerName,
+          email,
+          orderId,
+          amount,
+          paidAt,
+        });
+        await sendTransactionalEmail({
+          to: email,
+          subject: paymentEmail.subject,
+          html: paymentEmail.html,
+          text: paymentEmail.text,
         });
       }
     }

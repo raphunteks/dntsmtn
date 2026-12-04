@@ -12,6 +12,8 @@ import {
 import { requireSuperadmin, hashPassword, isAdminEmail } from "@/lib/auth";
 import { validatePasswordCriteria } from "@/lib/password-rules";
 import { isRedisConfigured, getRedisEndpointHost } from "@/lib/redis";
+import { sendTransactionalEmail } from "@/lib/mailer";
+import { renderWelcomeMemberEmail, renderPasswordChangedEmail } from "@/lib/email-templates";
 
 const VALID_LICENSE_STATUSES = new Set<UserAccount["licenseStatus"]>([
   "active",
@@ -126,6 +128,14 @@ export async function POST(req: Request) {
         phone: cleanPhone,
       });
 
+      const welcomeEmail = renderWelcomeMemberEmail({ name: cleanName, email: cleanEmail });
+      void sendTransactionalEmail({
+        to: cleanEmail,
+        subject: welcomeEmail.subject,
+        html: welcomeEmail.html,
+        text: welcomeEmail.text,
+      });
+
       return NextResponse.json({
         ok: true,
         message: `Member ${cleanEmail} berhasil dibuat dengan lisensi aktif.`,
@@ -189,6 +199,18 @@ export async function POST(req: Request) {
       await saveUser({
         ...existing,
         passwordHash: hashPassword(rawPassword),
+      });
+
+      const changedEmail = renderPasswordChangedEmail({
+        name: existing.name,
+        email: cleanEmail,
+        changedBy: "superadmin",
+      });
+      void sendTransactionalEmail({
+        to: cleanEmail,
+        subject: changedEmail.subject,
+        html: changedEmail.html,
+        text: changedEmail.text,
       });
 
       return NextResponse.json({

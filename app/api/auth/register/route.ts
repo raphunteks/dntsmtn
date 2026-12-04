@@ -16,6 +16,8 @@ import {
 } from "@/lib/auth";
 import { validatePasswordCriteria } from "@/lib/password-rules";
 import { getSumopodConfig } from "@/lib/redis";
+import { sendTransactionalEmail } from "@/lib/mailer";
+import { renderWelcomeMemberEmail } from "@/lib/email-templates";
 
 export async function POST(req: Request) {
   try {
@@ -221,6 +223,18 @@ export async function POST(req: Request) {
         joinedDate: formattedDate.slice(0, 10),
       });
     }
+
+    const welcomeEmail = renderWelcomeMemberEmail({
+      name: savedUser.name,
+      email: savedUser.email,
+      orderId: resolvedOrderId || undefined,
+    });
+    void sendTransactionalEmail({
+      to: savedUser.email,
+      subject: welcomeEmail.subject,
+      html: welcomeEmail.html,
+      text: welcomeEmail.text,
+    });
 
     const token = createSessionToken(cleanEmail, "member");
     const res = NextResponse.json({

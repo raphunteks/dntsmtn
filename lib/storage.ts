@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { NextResponse } from "next/server";
@@ -117,6 +118,7 @@ interface LmsStoreData {
   payments?: Record<string, PaymentRecord>;
   onlineLearners?: OnlineLearner[];
   passwordResets?: PasswordResetRequest[];
+  resetTokens?: Record<string, { email: string; expiresAt: number }>;
 }
 
 const LOCAL_STORE_FILE = path.join(process.cwd(), "data", "lms-store.json");
@@ -868,4 +870,62 @@ export async function recordPasswordResetRequest(email: string): Promise<Passwor
   } catch {}
 
   return reqItem;
+}
+
+export async function createPasswordResetToken(
+  email: string,
+  ttlMinutes = 30
+): Promise<{ rawToken: string; expiresAt: number }> {
+  const cleanEmail = email.toLowerCase().trim();
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const expiresAt = Date.now() + ttlMinutes * 60 * 1000;
+  const payload = { email: cleanEmail, expiresAt };
+
+  const local = readLocalStore();
+  local.resetTokens = local.resetTokens || {};
+  local.resetTokens[tokenHash] = payload;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.PASSWORD_RESET_TOKEN(tokenHash), payload, {
+      ex: ttlMinutes * 60,
+    });
+  } catch (err) {
+    console.warn("Upstash Redis createPasswordResetToken fallback:", err instanceof Error ? err.message : err);
+  }
+
+  return { rawToken, expiresAt };
+}
+
+export async function consumePasswordResetToken(rawToken: string): Promise<string | null> {
+  if (!rawToken || rawToken.length < 32) return null;
+  const tokenHash = crypto.createHash("sha256").update(rawToken.trim()).digest("hex");
+  const now = Date.now();
+
+  let record: { email: string; expiresAt: number } | null = null;
+  try {
+    const remote = await redis.get<{ email: string; expiresAt: number }>(
+      REDIS_KEYS.PASSWORD_RESET_TOKEN(tokenHash)
+    );
+    if (remote && remote.email) {
+      record = remote;
+      await redis.del(REDIS_KEYS.PASSWORD_RESET_TOKEN(tokenHash));
+    }
+  } catch {}
+
+  const local = readLocalStore();
+  if (!record && local.resetTokens && local.resetTokens[tokenHash]) {
+    record = local.resetTokens[tokenHash];
+  }
+  if (local.resetTokens && local.resetTokens[tokenHash]) {
+    delete local.resetTokens[tokenHash];
+    writeLocalStore(local);
+  }
+
+  if (!record || !record.email || record.expiresAt < now) {
+    return null;
+  }
+
+  return record.email.toLowerCase().trim();
 }
