@@ -61,6 +61,13 @@ export async function checkRateLimit(
   limit: number,
   windowSec: number
 ): Promise<RateLimitResult> {
+  if (
+    process.env.NODE_ENV !== "production" &&
+    process.env.DISABLE_RATE_LIMIT_FOR_E2E === "true"
+  ) {
+    return { allowed: true, remaining: limit, retryAfterSec: 0 };
+  }
+
   const normalizedId = identifier.trim().toLowerCase().slice(0, 120) || "unknown";
   const key = `rl:${namespace}:${normalizedId}`;
 

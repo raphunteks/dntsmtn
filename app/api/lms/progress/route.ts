@@ -1,12 +1,66 @@
 import { NextResponse } from "next/server";
-import { getMemberProgress, updateMemberProgress, requireActiveSession } from "@/lib/storage";
+import { z } from "zod";
+import {
+  getMemberProgress,
+  updateMemberProgress,
+  requireActiveSession,
+  type SavedPromptItem,
+} from "@/lib/storage";
+
+const ProgressActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("toggle_lesson"),
+    lessonId: z.string().trim().min(1, "ID materi wajib diisi.").max(100),
+  }),
+  z.object({
+    action: z.literal("toggle_task"),
+    taskId: z.string().trim().min(1, "ID tugas wajib diisi.").max(100),
+  }),
+  z.object({
+    action: z.literal("increment_prompt_copy"),
+  }),
+  z.object({
+    action: z.literal("set_last_lesson"),
+    lessonId: z.string().trim().min(1, "ID materi wajib diisi.").max(100),
+  }),
+  z.object({
+    action: z.literal("toggle_favorite_prompt"),
+    promptId: z.string().trim().min(1, "ID prompt wajib diisi.").max(100),
+  }),
+  z.object({
+    action: z.literal("toggle_favorite_style"),
+    styleId: z.string().trim().min(1, "ID gaya wajib diisi.").max(100),
+  }),
+  z.object({
+    action: z.literal("save_custom_prompt"),
+    title: z.string().trim().min(1, "Judul prompt wajib diisi.").max(120),
+    stage: z.string().trim().min(1, "Tahap prompt wajib diisi.").max(40),
+    content: z.string().trim().min(1, "Isi prompt wajib diisi.").max(4000),
+  }),
+  z.object({
+    action: z.literal("delete_custom_prompt"),
+    id: z.string().trim().min(1, "ID prompt tersimpan wajib diisi.").max(100),
+  }),
+  z.object({
+    action: z.literal("mark_updates_seen"),
+    updateId: z.string().trim().min(1, "ID pembaruan wajib diisi.").max(100),
+  }),
+]);
 
 export async function GET() {
   const auth = await requireActiveSession();
   if (auth.error) return auth.error;
 
-  const progress = await getMemberProgress(auth.session.email);
-  return NextResponse.json({ ok: true, data: progress });
+  try {
+    const progress = await getMemberProgress(auth.session.email);
+    return NextResponse.json({ ok: true, data: progress });
+  } catch (err: unknown) {
+    console.error("Error in GET /api/lms/progress:", err);
+    return NextResponse.json(
+      { ok: false, message: "Gagal memuat progres belajar." },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(req: Request) {
@@ -16,54 +70,138 @@ export async function POST(req: Request) {
   try {
     const email = auth.session.email;
 
-    const body = await req.json();
-    const { action, lessonId, taskId } = body;
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return NextResponse.json(
+        { ok: false, message: "Format JSON tidak valid." },
+        { status: 400 }
+      );
+    }
 
+    const parsed = ProgressActionSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { ok: false, message: parsed.error.issues[0]?.message || "Aksi tidak valid." },
+        { status: 400 }
+      );
+    }
+
+    const payload = parsed.data;
     const current = await getMemberProgress(email);
 
-    if (action === "toggle_lesson" && lessonId) {
-      const isCompleted = current.completedLessons.includes(lessonId);
-      const updatedLessons = isCompleted
-        ? current.completedLessons.filter((id) => id !== lessonId)
-        : [...current.completedLessons, lessonId];
+    switch (payload.action) {
+      case "toggle_lesson": {
+        const isCompleted = current.completedLessons.includes(payload.lessonId);
+        const updatedLessons = isCompleted
+          ? current.completedLessons.filter((id) => id !== payload.lessonId)
+          : [...current.completedLessons, payload.lessonId];
 
-      const res = await updateMemberProgress(email, {
-        completedLessons: updatedLessons,
-        lastLessonId: lessonId,
-      });
-      return NextResponse.json({ ok: true, data: res });
+        const res = await updateMemberProgress(
+          email,
+          {
+            completedLessons: updatedLessons,
+            lastLessonId: payload.lessonId,
+          },
+          !isCompleted
+        );
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "toggle_task": {
+        const isChecked = current.checkedTasks.includes(payload.taskId);
+        const updatedTasks = isChecked
+          ? current.checkedTasks.filter((id) => id !== payload.taskId)
+          : [...current.checkedTasks, payload.taskId];
+
+        const res = await updateMemberProgress(
+          email,
+          { checkedTasks: updatedTasks },
+          !isChecked
+        );
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "increment_prompt_copy": {
+        const res = await updateMemberProgress(
+          email,
+          { copiedPromptsCount: (current.copiedPromptsCount || 0) + 1 },
+          true
+        );
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "set_last_lesson": {
+        const res = await updateMemberProgress(email, {
+          lastLessonId: payload.lessonId,
+        });
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "toggle_favorite_prompt": {
+        const currentFavs = current.favoritePrompts || [];
+        const exists = currentFavs.includes(payload.promptId);
+        const updatedFavs = exists
+          ? currentFavs.filter((id) => id !== payload.promptId)
+          : [...currentFavs, payload.promptId];
+
+        const res = await updateMemberProgress(email, {
+          favoritePrompts: updatedFavs,
+        });
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "toggle_favorite_style": {
+        const currentFavs = current.favoriteStyles || [];
+        const exists = currentFavs.includes(payload.styleId);
+        const updatedFavs = exists
+          ? currentFavs.filter((id) => id !== payload.styleId)
+          : [...currentFavs, payload.styleId];
+
+        const res = await updateMemberProgress(email, {
+          favoriteStyles: updatedFavs,
+        });
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "save_custom_prompt": {
+        const newItem: SavedPromptItem = {
+          id: `sp-${Date.now()}`,
+          title: payload.title,
+          stage: payload.stage,
+          content: payload.content,
+          createdAt: new Date().toISOString(),
+        };
+        const updatedSaved = [newItem, ...(current.savedPrompts || [])].slice(0, 50);
+
+        const res = await updateMemberProgress(
+          email,
+          { savedPrompts: updatedSaved },
+          true
+        );
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "delete_custom_prompt": {
+        const updatedSaved = (current.savedPrompts || []).filter((item) => item.id !== payload.id);
+        const res = await updateMemberProgress(email, {
+          savedPrompts: updatedSaved,
+        });
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "mark_updates_seen": {
+        const res = await updateMemberProgress(email, {
+          lastSeenUpdateId: payload.updateId,
+        });
+        return NextResponse.json({ ok: true, data: res });
+      }
     }
-
-    if (action === "toggle_task" && taskId) {
-      const isChecked = current.checkedTasks.includes(taskId);
-      const updatedTasks = isChecked
-        ? current.checkedTasks.filter((id) => id !== taskId)
-        : [...current.checkedTasks, taskId];
-
-      const res = await updateMemberProgress(email, {
-        checkedTasks: updatedTasks,
-      });
-      return NextResponse.json({ ok: true, data: res });
-    }
-
-    if (action === "increment_prompt_copy") {
-      const res = await updateMemberProgress(email, {
-        copiedPromptsCount: (current.copiedPromptsCount || 0) + 1,
-      });
-      return NextResponse.json({ ok: true, data: res });
-    }
-
-    if (action === "set_last_lesson" && lessonId) {
-      const res = await updateMemberProgress(email, {
-        lastLessonId: lessonId,
-      });
-      return NextResponse.json({ ok: true, data: res });
-    }
-
-    return NextResponse.json({ ok: false, message: "Aksi tidak valid." }, { status: 400 });
   } catch (err: unknown) {
+    console.error("Error in POST /api/lms/progress:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal update progres." },
+      { ok: false, message: "Gagal memperbarui progres belajar." },
       { status: 500 }
     );
   }

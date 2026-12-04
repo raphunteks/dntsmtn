@@ -5,24 +5,25 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { motion, AnimatePresence } from "motion/react";
 import {
-  Sparkles,
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
   Lock,
   Mail,
-  User,
   Phone,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Tag,
+  User,
   Eye,
   EyeOff,
-  ArrowRight,
-  ShieldCheck,
-  CheckCircle2,
-  Video,
-  Check,
-  Tag,
   Zap,
-  ExternalLink,
-  RefreshCw,
-  AlertTriangle,
-  QrCode,
 } from "lucide-react";
 import { validatePasswordCriteria } from "@/lib/password-rules";
 import { TurnstileWidget, isTurnstileClientEnabled } from "@/components/security/TurnstileWidget";
@@ -64,6 +65,12 @@ interface VerifiedOrder {
   paidAt?: string;
 }
 
+function formatRupiah(value: number): string {
+  return `Rp ${Math.round(Number(value || 0)).toLocaleString("id-ID", {
+    maximumFractionDigits: 0,
+  })}`;
+}
+
 function RegisterPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -78,6 +85,9 @@ function RegisterPageContent() {
   const [pricing, setPricing] = useState<LivePricing | null>(null);
   const [pricingLoading, setPricingLoading] = useState(true);
   const [pricingError, setPricingError] = useState<string | null>(null);
+
+  // Mobile order summary accordion state
+  const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
 
   // Customer & account form fields
   const [name, setName] = useState(urlName);
@@ -163,7 +173,7 @@ function RegisterPageContent() {
 
           setVerifiedOrder({
             orderId: json.orderId || orderIdToCheck,
-            amount: json.amount,
+            amount: json.amount !== undefined ? Math.round(Number(json.amount)) : undefined,
             email: resolvedEmail,
             name: resolvedName,
             phone: resolvedPhone,
@@ -352,7 +362,8 @@ function RegisterPageContent() {
       }
 
       setSuccessMsg(
-        json.message || "Pendaftaran berhasil! Akun Member Anda telah aktif. Mengalihkan ke Studio LMS..."
+        json.message ||
+          "Pendaftaran berhasil! Akun Member Anda telah aktif. Mengalihkan ke Studio LMS..."
       );
       setTimeout(() => {
         router.push(json.redirectUrl || "/kelas");
@@ -366,166 +377,251 @@ function RegisterPageContent() {
 
   const displayFinalPrice =
     verifiedOrder?.amount !== undefined
-      ? verifiedOrder.amount
+      ? Math.round(verifiedOrder.amount)
       : pendingOrder?.amount !== undefined
-        ? pendingOrder.amount
+        ? Math.round(pendingOrder.amount)
         : discountInfo?.valid && discountInfo.finalPrice !== undefined
-          ? discountInfo.finalPrice
-          : pricing?.salePrice;
+          ? Math.round(discountInfo.finalPrice)
+          : pricing?.salePrice !== undefined
+            ? Math.round(pricing.salePrice)
+            : undefined;
 
   const isUrlOrderUnpaidMode = Boolean(urlOrderId && !verifiedOrder && !pendingOrder);
   const couponLocked = Boolean(verifiedOrder || pendingOrder || urlOrderId);
+  const packageTitle = pricingLoading
+    ? "Memuat Paket..."
+    : pricing?.title || "DentsWeb Motion All-Access";
+  const packageBadge = pricingLoading ? "MEMUAT..." : pricing?.discountBadge || "HEMAT 75%";
 
   return (
     <div
+      className="min-h-[100dvh] w-full overflow-x-hidden bg-[#FAF8F5] px-4 py-6 text-[#1C2430] sm:px-6 sm:py-10"
       style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        padding: "36px 16px",
-        background: "var(--bg, #F4F1EA)",
-        color: "var(--ink, #1C2430)",
         fontFamily: "var(--f-body, system-ui, sans-serif)",
+        backgroundImage:
+          "radial-gradient(circle at 12% 8%, rgba(235, 230, 220, 0.85) 0%, transparent 45%), radial-gradient(circle at 92% 90%, rgba(195, 245, 60, 0.14) 0%, transparent 42%)",
       }}
     >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: "1120px",
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
-          gap: "28px",
-          alignItems: "stretch",
-        }}
-      >
-        {/* LEFT COLUMN: 2-STAGE CHECKOUT & REGISTRATION */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, ease: "easeOut" }}
-          style={{
-            background: "var(--surface, #EBE6DC)",
-            borderRadius: "28px",
-            border: "2.5px solid #1C2430",
-            boxShadow: "6px 6px 0px #1C2430",
-            padding: "32px 28px",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-          }}
-        >
-          <div>
+      <div className="mx-auto w-full max-w-[1060px] space-y-5 lg:space-y-6">
+        {/* MOBILE / TABLET COMPACT ORDER SUMMARY & COUPON ACCORDION (< 1024px) */}
+        <div className="lg:hidden">
+          <div className="overflow-hidden rounded-[22px] border-[2.5px] border-[#1C2430] bg-[#131B26] text-white shadow-[5px_5px_0px_#1C2430]">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+              <div className="min-w-0 flex-1">
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <span className="rounded-md bg-[#C3F53C] px-2 py-0.5 text-[10.5px] font-extrabold tracking-wide text-[#1C2430]">
+                    {packageBadge}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#94A3B8]">
+                    <Zap className="h-3 w-3 text-[#C3F53C]" />
+                    SumoPod QRIS
+                  </span>
+                </div>
+                <div
+                  className="truncate text-sm font-extrabold text-white sm:text-base"
+                  style={{ fontFamily: "var(--f-display, system-ui, sans-serif)" }}
+                >
+                  {packageTitle}
+                </div>
+                <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                  {pricing &&
+                    displayFinalPrice !== undefined &&
+                    pricing.originalPrice > displayFinalPrice && (
+                      <span className="text-xs text-[#94A3B8] line-through">
+                        {formatRupiah(pricing.originalPrice)}
+                      </span>
+                    )}
+                  <span className="text-xl font-black text-[#C3F53C]">
+                    {displayFinalPrice !== undefined
+                      ? formatRupiah(displayFinalPrice)
+                      : "Memuat..."}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                aria-expanded={mobileSummaryOpen}
+                onClick={() => setMobileSummaryOpen((prev) => !prev)}
+                className="inline-flex min-h-[42px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border-[1.5px] border-white/25 bg-white/10 px-3.5 py-2 text-xs font-extrabold text-white transition-colors hover:bg-white/15"
+              >
+                <span>Kupon / Detail Paket</span>
+                {mobileSummaryOpen ? (
+                  <ChevronUp className="h-4 w-4 text-[#C3F53C]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#C3F53C]" />
+                )}
+              </button>
+            </div>
+
+            <AnimatePresence initial={false}>
+              {mobileSummaryOpen && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.22 }}
+                  className="overflow-hidden border-t border-white/15"
+                >
+                  <div className="space-y-4 p-4">
+                    {pricingError && (
+                      <div className="text-xs font-semibold text-[#FCA5A5]">{pricingError}</div>
+                    )}
+
+                    {/* MOBILE COUPON INPUT */}
+                    {!couponLocked && (
+                      <div>
+                        <label
+                          htmlFor="mobileCouponCode"
+                          className="mb-1.5 block text-xs font-bold text-[#CBD5E1]"
+                        >
+                          Punya Kode Kupon Diskon?
+                        </label>
+                        <div className="flex gap-2">
+                          <div className="relative min-w-0 flex-1">
+                            <Tag className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+                            <input
+                              id="mobileCouponCode"
+                              type="text"
+                              value={couponCode}
+                              onChange={(e) => setCouponCode(e.target.value)}
+                              placeholder="KODE KUPON"
+                              className="min-h-[44px] w-full rounded-xl border border-white/20 bg-white/10 pl-9 pr-3 text-base font-bold uppercase text-white outline-none placeholder:text-[#94A3B8] focus:border-[#C3F53C] sm:text-sm"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleApplyCoupon}
+                            disabled={checkingCoupon || !couponCode.trim()}
+                            className="min-h-[44px] shrink-0 cursor-pointer rounded-xl bg-[#C3F53C] px-4 text-xs font-extrabold text-[#1C2430] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {checkingCoupon ? "Cek..." : "Terapkan"}
+                          </button>
+                        </div>
+                        {discountInfo && (
+                          <div
+                            className={`mt-1.5 text-xs font-semibold ${
+                              discountInfo.valid ? "text-[#C3F53C]" : "text-[#FCA5A5]"
+                            }`}
+                          >
+                            {discountInfo.valid
+                              ? `Kupon berhasil diterapkan! Hemat ${discountInfo.discountPercent}%.`
+                              : discountInfo.reason}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* ORDER BREAKDOWN */}
+                    <div className="rounded-xl border border-white/15 bg-white/[0.06] p-3.5 text-xs">
+                      <div className="flex items-center justify-between gap-2 font-bold text-white">
+                        <span className="truncate">{packageTitle}</span>
+                        <span className="shrink-0">
+                          {pricing ? formatRupiah(pricing.salePrice) : "—"}
+                        </span>
+                      </div>
+                      {discountInfo?.valid && (
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-white/15 pt-2 font-bold text-[#C3F53C]">
+                          <span>Diskon ({discountInfo.discountPercent}%)</span>
+                          <span>- {formatRupiah(discountInfo.discountAmount || 0)}</span>
+                        </div>
+                      )}
+                      {displayFinalPrice !== undefined && (
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-dashed border-white/15 pt-2 text-sm font-extrabold text-[#C3F53C]">
+                          <span>{verifiedOrder ? "Total Dibayar" : "Total Tagihan"}</span>
+                          <span>{formatRupiah(displayFinalPrice)}</span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* BENEFITS CHECKLIST */}
+                    {pricing?.features && pricing.features.length > 0 && (
+                      <div className="grid gap-2 text-xs text-[#E2E8F0]">
+                        {pricing.features.map((feat, idx) => (
+                          <div key={idx} className="flex items-start gap-2">
+                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#C3F53C]" />
+                            <span>{feat}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+
+        {/* MAIN RESPONSIVE 12-COL GRID */}
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
+          {/* LEFT COLUMN (7/12): 2-STAGE CHECKOUT & REGISTRATION CARD */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, ease: "easeOut" }}
+            className="min-w-0 rounded-[26px] border-[2.5px] border-[#1C2430] bg-[#EBE6DC] p-5 shadow-[6px_6px_0px_#1C2430] sm:p-7 lg:col-span-7"
+          >
             {/* BRAND HEADER */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", gap: "10px", flexWrap: "wrap" }}>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <Link
                 href="/"
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  fontWeight: 800,
-                  fontSize: "20px",
-                  letterSpacing: "-0.03em",
-                  color: "#1C2430",
-                  textDecoration: "none",
-                }}
+                className="inline-flex items-center gap-2.5 text-lg font-extrabold tracking-tight text-[#1C2430] sm:text-xl"
+                style={{ fontFamily: "var(--f-display, system-ui, sans-serif)" }}
               >
-                <span
-                  style={{
-                    width: "38px",
-                    height: "38px",
-                    borderRadius: "10px",
-                    background: "#C3F53C",
-                    border: "2px solid #1C2430",
-                    display: "grid",
-                    placeItems: "center",
-                    boxShadow: "2px 2px 0px #1C2430",
-                  }}
-                >
-                  <Video style={{ width: "20px", height: "20px", color: "#1C2430" }} />
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border-2 border-[#1C2430] bg-[#FAF8F5] p-1 shadow-[2px_2px_0px_#1C2430]">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/dentsweb-logo.svg"
+                    alt="Logo DentsWeb Motion"
+                    width={32}
+                    height={32}
+                    className="h-8 w-8 object-contain"
+                  />
                 </span>
                 <span>DentsWeb Motion</span>
               </Link>
 
               <span
-                style={{
-                  padding: "4px 10px",
-                  borderRadius: "999px",
-                  background: verifiedOrder ? "#DCFCE7" : "#C3F53C",
-                  border: "1.5px solid #1C2430",
-                  fontSize: "12px",
-                  fontWeight: 800,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: "5px",
-                  color: "#1C2430",
-                }}
+                className={`inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-[#1C2430] px-3 py-1 text-xs font-extrabold text-[#1C2430] ${
+                  verifiedOrder ? "bg-[#DCFCE7]" : "bg-[#C3F53C]"
+                }`}
               >
-                <Sparkles style={{ width: "13px", height: "13px" }} />
-                {verifiedOrder ? "Tahap 2/2 · Buat Sandi" : "Tahap 1/2 · Pembayaran QRIS"}
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {verifiedOrder ? "Tahap 2/2 · Buat Sandi" : "Tahap 1/2 · Pembayaran QRIS"}
+                </span>
               </span>
             </div>
 
             {/* 2-STEP PROGRESS PILLS */}
-            <div
-              style={{
-                display: "grid",
-                gridTemplateColumns: "1fr 1fr",
-                gap: "8px",
-                marginBottom: "20px",
-              }}
-            >
+            <div className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div
-                style={{
-                  padding: "9px 12px",
-                  borderRadius: "12px",
-                  background: verifiedOrder ? "#DCFCE7" : "#FFFFFF",
-                  border: "1.5px solid #1C2430",
-                  fontSize: "12px",
-                  fontWeight: 800,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "7px",
-                  color: verifiedOrder ? "#166534" : "#1C2430",
-                }}
+                className={`flex items-center gap-2 rounded-xl border-[1.5px] border-[#1C2430] px-3 py-2.5 text-xs font-extrabold ${
+                  verifiedOrder ? "bg-[#DCFCE7] text-[#166534]" : "bg-[#FAF8F5] text-[#1C2430]"
+                }`}
               >
                 {verifiedOrder ? (
-                  <CheckCircle2 style={{ width: "15px", height: "15px", flexShrink: 0 }} />
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
                 ) : (
-                  <QrCode style={{ width: "15px", height: "15px", flexShrink: 0 }} />
+                  <QrCode className="h-4 w-4 shrink-0" />
                 )}
                 <span>1. Bayar QRIS SumoPod</span>
               </div>
 
               <div
-                style={{
-                  padding: "9px 12px",
-                  borderRadius: "12px",
-                  background: verifiedOrder ? "#C3F53C" : "rgba(255,255,255,0.45)",
-                  border: "1.5px solid #1C2430",
-                  fontSize: "12px",
-                  fontWeight: 800,
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "7px",
-                  color: "#1C2430",
-                  opacity: verifiedOrder ? 1 : 0.65,
-                }}
+                className={`flex items-center gap-2 rounded-xl border-[1.5px] border-[#1C2430] px-3 py-2.5 text-xs font-extrabold text-[#1C2430] ${
+                  verifiedOrder ? "bg-[#C3F53C] opacity-100" : "bg-[#FAF8F5]/50 opacity-65"
+                }`}
               >
-                <Lock style={{ width: "15px", height: "15px", flexShrink: 0 }} />
+                <Lock className="h-4 w-4 shrink-0" />
                 <span>2. Atur Kata Sandi</span>
               </div>
             </div>
 
             {/* HEADING */}
             <h1
-              style={{
-                fontSize: "24px",
-                fontWeight: 800,
-                letterSpacing: "-0.03em",
-                marginBottom: "6px",
-                color: "#1C2430",
-              }}
+              className="mb-1.5 text-2xl font-extrabold tracking-tight text-[#1C2430]"
+              style={{ fontFamily: "var(--f-display, system-ui, sans-serif)" }}
             >
               {verifiedOrder
                 ? "Buat Kata Sandi Akun Studio"
@@ -535,7 +631,7 @@ function RegisterPageContent() {
                     ? "Verifikasi Pembayaran Pesanan"
                     : "Daftar & Bayar Akses Member"}
             </h1>
-            <p style={{ fontSize: "13.5px", color: "#555F6D", marginBottom: "18px" }}>
+            <p className="mb-5 text-[13.5px] leading-relaxed text-[#555F6D]">
               {verifiedOrder
                 ? "Pembayaran telah terkonfirmasi. Tetapkan kata sandi akun Anda untuk langsung masuk ke Studio LMS."
                 : pendingOrder
@@ -547,48 +643,26 @@ function RegisterPageContent() {
             <AnimatePresence>
               {error && (
                 <motion.div
+                  key="reg-error"
                   initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  style={{
-                    padding: "12px 14px",
-                    borderRadius: "14px",
-                    background: "#FEE2E2",
-                    border: "2px solid #EF4444",
-                    color: "#991B1B",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    marginBottom: "16px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                  }}
+                  className="mb-4 flex items-start gap-2.5 rounded-[14px] border-2 border-[#EF4444] bg-[#FEE2E2] px-3.5 py-3 text-[13px] font-semibold leading-snug text-[#991B1B]"
                 >
-                  <Lock style={{ width: "16px", height: "16px", flexShrink: 0 }} />
+                  <Lock className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{error}</span>
                 </motion.div>
               )}
 
               {successMsg && (
                 <motion.div
+                  key="reg-success"
                   initial={{ opacity: 0, y: -6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  style={{
-                    padding: "12px 14px",
-                    borderRadius: "14px",
-                    background: "#DCFCE7",
-                    border: "2px solid #22C55E",
-                    color: "#166534",
-                    fontSize: "13px",
-                    fontWeight: 600,
-                    marginBottom: "16px",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                  }}
+                  className="mb-4 flex items-start gap-2.5 rounded-[14px] border-2 border-[#16A34A] bg-[#DCFCE7] px-3.5 py-3 text-[13px] font-semibold leading-snug text-[#166534]"
                 >
-                  <CheckCircle2 style={{ width: "16px", height: "16px", flexShrink: 0 }} />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{successMsg}</span>
                 </motion.div>
               )}
@@ -597,88 +671,53 @@ function RegisterPageContent() {
             {/* CASE A: VERIFIED ORDER -> STAGE 2 PASSWORD CREATION FORM */}
             {verifiedOrder ? (
               <div>
-                <div
-                  style={{
-                    background: "#DCFCE7",
-                    border: "2px solid #16A34A",
-                    borderRadius: "14px",
-                    padding: "12px 14px",
-                    marginBottom: "18px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "10px",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#166534", fontWeight: 800, fontSize: "13px" }}>
-                    <CheckCircle2 style={{ width: "18px", height: "18px", flexShrink: 0 }} />
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[14px] border-2 border-[#16A34A] bg-[#DCFCE7] px-3.5 py-3">
+                  <div className="flex items-center gap-2 text-[13px] font-extrabold text-[#166534]">
+                    <CheckCircle2 className="h-[18px] w-[18px] shrink-0" />
                     <span>Pembayaran QRIS Terverifikasi</span>
                   </div>
-                  <span style={{ fontSize: "12px", fontWeight: 700, color: "#166534", fontFamily: "monospace" }}>
+                  <span
+                    className="break-all text-xs font-bold text-[#166534]"
+                    style={{ fontFamily: "var(--f-mono, monospace)" }}
+                  >
                     {verifiedOrder.orderId}
                   </span>
                 </div>
 
-                <form onSubmit={handleRegisterSubmit} style={{ display: "grid", gap: "14px" }}>
-                  {/* NAMA LENGKAP */}
+                <form onSubmit={handleRegisterSubmit} className="grid gap-3.5">
                   <div>
-                    <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
+                    <label
+                      htmlFor="stage2Name"
+                      className="mb-1.5 block text-[13px] font-bold text-[#1C2430]"
+                    >
                       Nama Lengkap
                     </label>
-                    <div style={{ position: "relative" }}>
-                      <User
-                        style={{
-                          position: "absolute",
-                          left: "14px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          width: "18px",
-                          height: "18px",
-                          color: "#6B7280",
-                        }}
-                      />
+                    <div className="relative">
+                      <User className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#5E6E88]" />
                       <input
+                        id="stage2Name"
                         type="text"
                         required
                         value={name}
                         onChange={(e) => setName(e.target.value)}
                         placeholder="Nama Lengkap Anda"
-                        style={{
-                          width: "100%",
-                          height: "44px",
-                          padding: "0 16px 0 44px",
-                          borderRadius: "12px",
-                          background: "#FFFFFF",
-                          border: "2px solid #1C2430",
-                          boxShadow: "inset 2px 2px 0px rgba(0,0,0,0.06)",
-                          fontSize: "14px",
-                          outline: "none",
-                          color: "#1C2430",
-                        }}
+                        className="min-h-[46px] w-full rounded-xl border-2 border-[#1C2430] bg-white pl-11 pr-4 text-base text-[#1C2430] shadow-[inset_2px_2px_0px_rgba(0,0,0,0.06)] outline-none focus:border-[#1668E8]"
                       />
                     </div>
                   </div>
 
-                  {/* VERIFIED LOCKED EMAIL & PHONE */}
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
-                      <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
+                      <label
+                        htmlFor="stage2Email"
+                        className="mb-1.5 block text-[13px] font-bold text-[#1C2430]"
+                      >
                         Email Terverifikasi (Terkunci)
                       </label>
-                      <div style={{ position: "relative" }}>
-                        <Mail
-                          style={{
-                            position: "absolute",
-                            left: "14px",
-                            top: "50%",
-                            transform: "translateY(-50%)",
-                            width: "17px",
-                            height: "17px",
-                            color: "#166534",
-                          }}
-                        />
+                      <div className="relative">
+                        <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#166534]" />
                         <input
+                          id="stage2Email"
                           type="email"
                           required
                           readOnly={Boolean(verifiedOrder.email)}
@@ -686,132 +725,77 @@ function RegisterPageContent() {
                           onChange={(e) => {
                             if (!verifiedOrder.email) setEmail(e.target.value);
                           }}
-                          style={{
-                            width: "100%",
-                            height: "44px",
-                            padding: "0 14px 0 42px",
-                            borderRadius: "12px",
-                            background: verifiedOrder.email ? "#F0FDF4" : "#FFFFFF",
-                            border: "2px solid #16A34A",
-                            fontSize: "13.5px",
-                            fontWeight: 700,
-                            outline: "none",
-                            color: "#166534",
-                            cursor: verifiedOrder.email ? "not-allowed" : "text",
-                          }}
+                          className={`min-h-[46px] w-full rounded-xl border-2 border-[#16A34A] pl-10 pr-3.5 text-base font-bold text-[#166534] outline-none ${
+                            verifiedOrder.email
+                              ? "cursor-not-allowed bg-[#F0FDF4]"
+                              : "bg-white"
+                          }`}
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
+                      <label
+                        htmlFor="stage2Phone"
+                        className="mb-1.5 block text-[13px] font-bold text-[#1C2430]"
+                      >
                         No. WhatsApp
                       </label>
-                      <div style={{ position: "relative" }}>
-                        <Phone
-                          style={{
-                            position: "absolute",
-                            left: "14px",
-                            top: "50%",
-                            transform: "translateY(-50%)",
-                            width: "17px",
-                            height: "17px",
-                            color: "#6B7280",
-                          }}
-                        />
+                      <div className="relative">
+                        <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-[17px] w-[17px] -translate-y-1/2 text-[#5E6E88]" />
                         <input
+                          id="stage2Phone"
                           type="tel"
                           required
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
                           placeholder="0812-3456-7890"
-                          style={{
-                            width: "100%",
-                            height: "44px",
-                            padding: "0 14px 0 42px",
-                            borderRadius: "12px",
-                            background: "#FFFFFF",
-                            border: "2px solid #1C2430",
-                            boxShadow: "inset 2px 2px 0px rgba(0,0,0,0.06)",
-                            fontSize: "14px",
-                            outline: "none",
-                            color: "#1C2430",
-                          }}
+                          className="min-h-[46px] w-full rounded-xl border-2 border-[#1C2430] bg-white pl-10 pr-3.5 text-base text-[#1C2430] shadow-[inset_2px_2px_0px_rgba(0,0,0,0.06)] outline-none focus:border-[#1668E8]"
                         />
                       </div>
                     </div>
                   </div>
 
-                  {/* KATA SANDI */}
                   <div>
-                    <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
+                    <label
+                      htmlFor="newPassword"
+                      className="mb-1.5 block text-[13px] font-bold text-[#1C2430]"
+                    >
                       Kata Sandi Baru
                     </label>
-                    <div style={{ position: "relative" }}>
-                      <Lock
-                        style={{
-                          position: "absolute",
-                          left: "14px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          width: "18px",
-                          height: "18px",
-                          color: "#6B7280",
-                        }}
-                      />
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#5E6E88]" />
                       <input
+                        id="newPassword"
                         type={showPassword ? "text" : "password"}
                         required
                         autoComplete="new-password"
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="Buat kata sandi kuat..."
-                        style={{
-                          width: "100%",
-                          height: "44px",
-                          padding: "0 44px 0 44px",
-                          borderRadius: "12px",
-                          background: "#FFFFFF",
-                          border: "2px solid #1C2430",
-                          boxShadow: "inset 2px 2px 0px rgba(0,0,0,0.06)",
-                          fontSize: "14px",
-                          outline: "none",
-                          color: "#1C2430",
-                        }}
+                        className="min-h-[46px] w-full rounded-xl border-2 border-[#1C2430] bg-white pl-11 pr-11 text-base text-[#1C2430] shadow-[inset_2px_2px_0px_rgba(0,0,0,0.06)] outline-none focus:border-[#1668E8]"
                       />
                       <button
                         type="button"
                         aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
                         onClick={() => setShowPassword(!showPassword)}
-                        style={{
-                          position: "absolute",
-                          right: "12px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          background: "none",
-                          border: "none",
-                          cursor: "pointer",
-                          color: "#6B7280",
-                        }}
+                        className="absolute right-3 top-1/2 grid h-8 w-8 -translate-y-1/2 cursor-pointer place-items-center text-[#5E6E88]"
                       >
-                        {showPassword ? <EyeOff style={{ width: "18px", height: "18px" }} /> : <Eye style={{ width: "18px", height: "18px" }} />}
+                        {showPassword ? (
+                          <EyeOff className="h-[18px] w-[18px]" />
+                        ) : (
+                          <Eye className="h-[18px] w-[18px]" />
+                        )}
                       </button>
                     </div>
                   </div>
 
                   {/* PASSWORD COMBINATION CHECKER */}
-                  <div
-                    style={{
-                      background: "var(--well, #FFFFFF)",
-                      borderRadius: "14px",
-                      border: "1.5px solid #1C2430",
-                      padding: "12px 14px",
-                    }}
-                  >
-                    <div style={{ fontSize: "12.5px", fontWeight: 800, color: "var(--ink, #1C2430)", marginBottom: "8px" }}>
+                  <div className="rounded-[14px] border-[1.5px] border-[#1C2430] bg-[#FAF8F5] p-3.5">
+                    <div className="mb-2 text-xs font-extrabold text-[#1C2430]">
                       Harus berisi kombinasi dari:
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "7px 12px", fontSize: "12px" }}>
+                    <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                       {[
                         { met: criteria.minLength, label: "Minimal 8 karakter" },
                         { met: criteria.hasUpper, label: "Huruf besar" },
@@ -821,29 +805,24 @@ function RegisterPageContent() {
                       ].map((item) => (
                         <div
                           key={item.label}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "7px",
-                            gridColumn: item.full ? "1 / -1" : undefined,
-                          }}
+                          className={`flex items-center gap-2 ${
+                            item.full ? "sm:col-span-2" : ""
+                          }`}
                         >
                           <span
-                            style={{
-                              width: "17px",
-                              height: "17px",
-                              borderRadius: "50%",
-                              border: item.met ? "1.5px solid #10B981" : "1.5px solid #94A3B8",
-                              background: item.met ? "#10B981" : "transparent",
-                              display: "grid",
-                              placeItems: "center",
-                              transition: "all 0.2s ease",
-                              flexShrink: 0,
-                            }}
+                            className={`grid h-[17px] w-[17px] shrink-0 place-items-center rounded-full border-[1.5px] transition-colors ${
+                              item.met
+                                ? "border-[#10B981] bg-[#10B981]"
+                                : "border-[#94A3B8] bg-transparent"
+                            }`}
                           >
-                            {item.met && <Check style={{ width: "11px", height: "11px", color: "#FFFFFF" }} />}
+                            {item.met && <Check className="h-2.5 w-2.5 text-white" />}
                           </span>
-                          <span style={{ color: item.met ? "#065F46" : "#64748B", fontWeight: item.met ? 700 : 500 }}>
+                          <span
+                            className={
+                              item.met ? "font-bold text-[#065F46]" : "font-medium text-[#64748B]"
+                            }
+                          >
                             {item.label}
                           </span>
                         </div>
@@ -851,121 +830,83 @@ function RegisterPageContent() {
                     </div>
                   </div>
 
-                  {/* KONFIRMASI KATA SANDI */}
                   <div>
-                    <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
+                    <label
+                      htmlFor="confirmNewPassword"
+                      className="mb-1.5 block text-[13px] font-bold text-[#1C2430]"
+                    >
                       Konfirmasi Kata Sandi Baru
                     </label>
-                    <div style={{ position: "relative" }}>
-                      <Lock
-                        style={{
-                          position: "absolute",
-                          left: "14px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          width: "18px",
-                          height: "18px",
-                          color: "#6B7280",
-                        }}
-                      />
+                    <div className="relative">
+                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#5E6E88]" />
                       <input
+                        id="confirmNewPassword"
                         type={showConfirmPassword ? "text" : "password"}
                         required
                         autoComplete="new-password"
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Ulangi kata sandi baru..."
-                        style={{
-                          width: "100%",
-                          height: "44px",
-                          padding: "0 44px 0 44px",
-                          borderRadius: "12px",
-                          background: "#FFFFFF",
-                          border: "2px solid #1C2430",
-                          boxShadow: "inset 2px 2px 0px rgba(0,0,0,0.06)",
-                          fontSize: "14px",
-                          outline: "none",
-                          color: "#1C2430",
-                        }}
+                        className="min-h-[46px] w-full rounded-xl border-2 border-[#1C2430] bg-white pl-11 pr-11 text-base text-[#1C2430] shadow-[inset_2px_2px_0px_rgba(0,0,0,0.06)] outline-none focus:border-[#1668E8]"
                       />
                       <button
                         type="button"
-                        aria-label={showConfirmPassword ? "Sembunyikan konfirmasi" : "Tampilkan konfirmasi"}
+                        aria-label={
+                          showConfirmPassword ? "Sembunyikan konfirmasi" : "Tampilkan konfirmasi"
+                        }
                         onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        style={{
-                          position: "absolute",
-                          right: "12px",
-                          top: "50%",
-                          transform: "translateY(-50%)",
-                          background: "none",
-                          border: "none",
-                          cursor: "pointer",
-                          color: "#6B7280",
-                        }}
+                        className="absolute right-3 top-1/2 grid h-8 w-8 -translate-y-1/2 cursor-pointer place-items-center text-[#5E6E88]"
                       >
-                        {showConfirmPassword ? <EyeOff style={{ width: "18px", height: "18px" }} /> : <Eye style={{ width: "18px", height: "18px" }} />}
+                        {showConfirmPassword ? (
+                          <EyeOff className="h-[18px] w-[18px]" />
+                        ) : (
+                          <Eye className="h-[18px] w-[18px]" />
+                        )}
                       </button>
                     </div>
                   </div>
 
-                  <TurnstileWidget
-                    onVerify={setTurnstileToken}
-                    resetSignal={turnstileReset}
-                  />
+                  <TurnstileWidget onVerify={setTurnstileToken} resetSignal={turnstileReset} />
 
-                  {/* SUBMIT REGISTER BUTTON */}
                   <motion.button
                     type="submit"
                     disabled={submittingRegister || !criteria.isValid}
-                    whileHover={{ scale: 1.01 }}
-                    whileTap={{ scale: 0.98, x: 2, y: 2 }}
-                    style={{
-                      width: "100%",
-                      height: "50px",
-                      borderRadius: "14px",
-                      background: criteria.isValid ? "#C3F53C" : "var(--well, #DCD6C9)",
-                      color: "#1C2430",
-                      border: "2.5px solid #1C2430",
-                      boxShadow: criteria.isValid ? "4px 4px 0px #1C2430" : "none",
-                      fontWeight: 800,
-                      fontSize: "15px",
-                      cursor: criteria.isValid && !submittingRegister ? "pointer" : "not-allowed",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "10px",
-                      marginTop: "4px",
-                      opacity: criteria.isValid ? 1 : 0.7,
-                    }}
+                    whileHover={{ scale: criteria.isValid ? 1.01 : 1 }}
+                    whileTap={{ scale: criteria.isValid ? 0.98 : 1, x: 2, y: 2 }}
+                    className={`mt-1 flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-[14px] border-[2.5px] border-[#1C2430] px-4 text-[15px] font-extrabold text-[#1C2430] transition-opacity ${
+                      criteria.isValid
+                        ? "cursor-pointer bg-[#C3F53C] shadow-[4px_4px_0px_#1C2430]"
+                        : "cursor-not-allowed bg-[#DCD6C9] opacity-70 shadow-none"
+                    }`}
                   >
-                    {submittingRegister ? "Mengaktifkan Akun..." : "Aktifkan Akun & Masuk Studio LMS"}
-                    <ArrowRight style={{ width: "18px", height: "18px" }} />
+                    <span>
+                      {submittingRegister
+                        ? "Mengaktifkan Akun..."
+                        : "Aktifkan Akun & Masuk Studio LMS"}
+                    </span>
+                    <ArrowRight className="h-[18px] w-[18px]" />
                   </motion.button>
                 </form>
               </div>
             ) : isUrlOrderUnpaidMode ? (
               /* CASE B: URL HAD orderId BUT NOT PAID YET */
-              <div style={{ display: "grid", gap: "14px" }}>
+              <div className="grid gap-3.5">
                 <div
-                  style={{
-                    background: verifyingPayment ? "#EFF6FF" : "#FEF3C7",
-                    border: verifyingPayment ? "2px solid #3B82F6" : "2px solid #D97706",
-                    borderRadius: "16px",
-                    padding: "16px",
-                    color: verifyingPayment ? "#1E40AF" : "#92400E",
-                    fontSize: "13.5px",
-                    lineHeight: 1.5,
-                  }}
+                  className={`rounded-2xl border-2 p-4 text-[13.5px] leading-relaxed ${
+                    verifyingPayment
+                      ? "border-[#3B82F6] bg-[#EFF6FF] text-[#1E40AF]"
+                      : "border-[#D97706] bg-[#FEF3C7] text-[#92400E]"
+                  }`}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 800, marginBottom: "6px" }}>
-                    <AlertTriangle style={{ width: "18px", height: "18px", flexShrink: 0 }} />
-                    <span>
+                  <div className="mb-1.5 flex items-center gap-2 font-extrabold">
+                    <AlertTriangle className="h-[18px] w-[18px] shrink-0" />
+                    <span className="break-all">
                       {verifyingPayment
                         ? `Memeriksa status pembayaran ${urlOrderId}...`
                         : `Pembayaran Pesanan ${urlOrderId} Belum Terverifikasi`}
                     </span>
                   </div>
-                  <p style={{ margin: 0, fontSize: "13px" }}>
+                  <p className="text-[13px]">
                     {unpaidWarning ||
                       "Sedang melakukan sinkronisasi dengan SumoPod Payment Gateway. Jika Anda sudah membayar QRIS, klik tombol periksa ulang di bawah."}
                   </p>
@@ -975,61 +916,26 @@ function RegisterPageContent() {
                   type="button"
                   disabled={verifyingPayment}
                   onClick={() => checkOrderStatus(urlOrderId, false)}
-                  style={{
-                    width: "100%",
-                    height: "48px",
-                    borderRadius: "14px",
-                    background: "#C3F53C",
-                    color: "#1C2430",
-                    border: "2.5px solid #1C2430",
-                    boxShadow: "4px 4px 0px #1C2430",
-                    fontWeight: 800,
-                    fontSize: "14px",
-                    cursor: verifyingPayment ? "not-allowed" : "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "8px",
-                  }}
+                  className="flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] border-[2.5px] border-[#1C2430] bg-[#C3F53C] px-4 text-sm font-extrabold text-[#1C2430] shadow-[4px_4px_0px_#1C2430] disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  <RefreshCw style={{ width: "16px", height: "16px" }} />
-                  {verifyingPayment ? "Memeriksa ke SumoPod..." : "Periksa Ulang Status Pembayaran"}
+                  <RefreshCw className={`h-4 w-4 ${verifyingPayment ? "animate-spin" : ""}`} />
+                  <span>
+                    {verifyingPayment
+                      ? "Memeriksa ke SumoPod..."
+                      : "Periksa Ulang Status Pembayaran"}
+                  </span>
                 </button>
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <Link
                     href="/#harga"
-                    style={{
-                      height: "42px",
-                      borderRadius: "12px",
-                      background: "#FFFFFF",
-                      color: "#1C2430",
-                      border: "2px solid #1C2430",
-                      fontWeight: 800,
-                      fontSize: "13px",
-                      textDecoration: "none",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl border-2 border-[#1C2430] bg-[#FAF8F5] px-4 text-[13px] font-extrabold text-[#1C2430]"
                   >
                     Kembali ke /#harga
                   </Link>
                   <Link
                     href="/register"
-                    style={{
-                      height: "42px",
-                      borderRadius: "12px",
-                      background: "#1C2430",
-                      color: "#FFFFFF",
-                      border: "2px solid #1C2430",
-                      fontWeight: 800,
-                      fontSize: "13px",
-                      textDecoration: "none",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                    }}
+                    className="flex min-h-[44px] items-center justify-center rounded-xl border-2 border-[#1C2430] bg-[#1C2430] px-4 text-[13px] font-extrabold text-white"
                   >
                     Buat Pesanan Baru
                   </Link>
@@ -1037,75 +943,47 @@ function RegisterPageContent() {
               </div>
             ) : pendingOrder ? (
               /* CASE C: QRIS CREATED DIRECTLY ON /register -> SHOW QR + AUTO-POLLING */
-              <div style={{ display: "grid", gap: "14px", textAlign: "center" }}>
-                <div
-                  style={{
-                    background: "#FFFFFF",
-                    borderRadius: "18px",
-                    border: "2px solid #1C2430",
-                    boxShadow: "4px 4px 0px #1C2430",
-                    padding: "18px",
-                  }}
-                >
+              <div className="grid gap-3.5 text-center">
+                <div className="rounded-[18px] border-2 border-[#1C2430] bg-white p-4 shadow-[4px_4px_0px_#1C2430] sm:p-5">
                   {pendingOrder.paymentLinkUrl && (
-                    <div
-                      style={{
-                        display: "inline-block",
-                        background: "#FFFFFF",
-                        padding: "8px",
-                        borderRadius: "12px",
-                        border: "2px solid #1C2430",
-                        marginBottom: "12px",
-                      }}
-                    >
+                    <div className="mb-3 inline-block rounded-xl border-2 border-[#1C2430] bg-white p-2">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(pendingOrder.paymentLinkUrl)}`}
+                        src={`https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(
+                          pendingOrder.paymentLinkUrl
+                        )}`}
                         alt="QRIS SumoPod"
-                        style={{ width: "170px", height: "170px", display: "block" }}
+                        className="block h-[170px] w-[170px]"
                       />
                     </div>
                   )}
 
-                  <div style={{ fontSize: "13px", fontWeight: 700, color: "#555F6D", marginBottom: "4px" }}>
-                    Order ID: <span style={{ color: "#1C2430", fontFamily: "monospace" }}>{pendingOrder.orderId}</span>
+                  <div className="mb-1 text-[13px] font-bold text-[#555F6D]">
+                    Order ID:{" "}
+                    <span
+                      className="break-all text-[#1C2430]"
+                      style={{ fontFamily: "var(--f-mono, monospace)" }}
+                    >
+                      {pendingOrder.orderId}
+                    </span>
                   </div>
-                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#1668E8", marginBottom: pendingOrder.fee ? "4px" : "10px" }}>
-                    Rp {Math.round(pendingOrder.amount).toLocaleString("id-ID", { maximumFractionDigits: 0 })}
+
+                  <div className="mb-1 text-2xl font-black text-[#1668E8]">
+                    {formatRupiah(pendingOrder.amount)}
                   </div>
+
                   {pendingOrder.fee && pendingOrder.fee > 0 ? (
-                    <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#64748B", marginBottom: "10px" }}>
-                      Termasuk biaya layanan QRIS Rp {Math.round(pendingOrder.fee).toLocaleString("id-ID", { maximumFractionDigits: 0 })}
+                    <div className="mb-2.5 text-[11.5px] font-semibold text-[#64748B]">
+                      Termasuk biaya layanan QRIS {formatRupiah(pendingOrder.fee)}
                     </div>
                   ) : null}
 
-                  <div
-                    style={{
-                      background: "#FEF3C7",
-                      border: "1.5px solid #D97706",
-                      borderRadius: "10px",
-                      padding: "8px 12px",
-                      fontSize: "12.5px",
-                      fontWeight: 700,
-                      color: "#92400E",
-                    }}
-                  >
+                  <div className="mt-2 rounded-[10px] border-[1.5px] border-[#D97706] bg-[#FEF3C7] px-3 py-2 text-xs font-bold text-[#92400E]">
                     Menunggu pembayaran QRIS... Status dicek otomatis
                   </div>
 
                   {unpaidWarning && (
-                    <div
-                      style={{
-                        marginTop: "10px",
-                        background: "#FEE2E2",
-                        border: "1.5px solid #EF4444",
-                        borderRadius: "10px",
-                        padding: "8px 10px",
-                        fontSize: "12px",
-                        fontWeight: 600,
-                        color: "#991B1B",
-                      }}
-                    >
+                    <div className="mt-2.5 rounded-[10px] border-[1.5px] border-[#EF4444] bg-[#FEE2E2] px-3 py-2 text-xs font-semibold text-[#991B1B]">
                       {unpaidWarning}
                     </div>
                   )}
@@ -1116,25 +994,10 @@ function RegisterPageContent() {
                     href={pendingOrder.paymentLinkUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{
-                      width: "100%",
-                      height: "46px",
-                      borderRadius: "12px",
-                      background: "#1668E8",
-                      color: "#FFFFFF",
-                      border: "2px solid #1C2430",
-                      boxShadow: "3px 3px 0px #1C2430",
-                      fontWeight: 800,
-                      fontSize: "13.5px",
-                      textDecoration: "none",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "8px",
-                    }}
+                    className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border-2 border-[#1C2430] bg-[#1668E8] px-4 text-sm font-extrabold text-white shadow-[3px_3px_0px_#1C2430]"
                   >
                     <span>Buka Halaman Pembayaran SumoPod</span>
-                    <ExternalLink style={{ width: "15px", height: "15px" }} />
+                    <ExternalLink className="h-4 w-4 shrink-0" />
                   </a>
                 )}
 
@@ -1142,25 +1005,14 @@ function RegisterPageContent() {
                   type="button"
                   disabled={verifyingPayment}
                   onClick={() => checkOrderStatus(pendingOrder.orderId, false)}
-                  style={{
-                    width: "100%",
-                    height: "46px",
-                    borderRadius: "12px",
-                    background: "#C3F53C",
-                    color: "#1C2430",
-                    border: "2px solid #1C2430",
-                    boxShadow: "3px 3px 0px #1C2430",
-                    fontWeight: 800,
-                    fontSize: "13.5px",
-                    cursor: verifyingPayment ? "not-allowed" : "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "8px",
-                  }}
+                  className="flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-[#1C2430] bg-[#C3F53C] px-4 text-sm font-extrabold text-[#1C2430] shadow-[3px_3px_0px_#1C2430] disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  <RefreshCw style={{ width: "15px", height: "15px" }} />
-                  {verifyingPayment ? "Memverifikasi ke SumoPod..." : "Saya Sudah Bayar · Cek Status"}
+                  <RefreshCw className={`h-4 w-4 ${verifyingPayment ? "animate-spin" : ""}`} />
+                  <span>
+                    {verifyingPayment
+                      ? "Memverifikasi ke SumoPod..."
+                      : "Saya Sudah Bayar · Cek Status"}
+                  </span>
                 </button>
 
                 <button
@@ -1169,380 +1021,267 @@ function RegisterPageContent() {
                     setPendingOrder(null);
                     setUnpaidWarning(null);
                   }}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    color: "#555F6D",
-                    fontSize: "12.5px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                    textDecoration: "underline",
-                  }}
+                  className="min-h-[36px] cursor-pointer text-[12.5px] font-bold text-[#555F6D] underline"
                 >
                   Ubah Data Pemesan / Kupon
                 </button>
               </div>
             ) : (
               /* CASE D: NO orderId YET -> STAGE 1 CUSTOMER DETAILS FORM */
-              <form onSubmit={handleCreateOrder} style={{ display: "grid", gap: "14px" }}>
+              <form onSubmit={handleCreateOrder} className="grid gap-3.5">
                 <div>
-                  <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
+                  <label
+                    htmlFor="regName"
+                    className="mb-1.5 block text-[13px] font-bold text-[#1C2430]"
+                  >
                     Nama Lengkap
                   </label>
-                  <div style={{ position: "relative" }}>
-                    <User
-                      style={{
-                        position: "absolute",
-                        left: "14px",
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        width: "18px",
-                        height: "18px",
-                        color: "#6B7280",
-                      }}
-                    />
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#5E6E88]" />
                     <input
+                      id="regName"
                       type="text"
                       required
+                      autoComplete="name"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Nama Lengkap Anda"
-                      style={{
-                        width: "100%",
-                        height: "46px",
-                        padding: "0 16px 0 44px",
-                        borderRadius: "12px",
-                        background: "#FFFFFF",
-                        border: "2px solid #1C2430",
-                        boxShadow: "inset 2px 2px 0px rgba(0,0,0,0.06)",
-                        fontSize: "14px",
-                        outline: "none",
-                        color: "#1C2430",
-                      }}
+                      className="min-h-[46px] w-full rounded-xl border-2 border-[#1C2430] bg-white pl-11 pr-4 text-base text-[#1C2430] shadow-[inset_2px_2px_0px_rgba(0,0,0,0.06)] outline-none placeholder:text-[#8694A8] focus:border-[#1668E8]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
+                  <label
+                    htmlFor="regEmail"
+                    className="mb-1.5 block text-[13px] font-bold text-[#1C2430]"
+                  >
                     Alamat Email Aktif
                   </label>
-                  <div style={{ position: "relative" }}>
-                    <Mail
-                      style={{
-                        position: "absolute",
-                        left: "14px",
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        width: "18px",
-                        height: "18px",
-                        color: "#6B7280",
-                      }}
-                    />
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#5E6E88]" />
                     <input
+                      id="regEmail"
                       type="email"
                       required
                       autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="nama@emailkamu.com"
-                      style={{
-                        width: "100%",
-                        height: "46px",
-                        padding: "0 16px 0 44px",
-                        borderRadius: "12px",
-                        background: "#FFFFFF",
-                        border: "2px solid #1C2430",
-                        boxShadow: "inset 2px 2px 0px rgba(0,0,0,0.06)",
-                        fontSize: "14px",
-                        outline: "none",
-                        color: "#1C2430",
-                      }}
+                      className="min-h-[46px] w-full rounded-xl border-2 border-[#1C2430] bg-white pl-11 pr-4 text-base text-[#1C2430] shadow-[inset_2px_2px_0px_rgba(0,0,0,0.06)] outline-none placeholder:text-[#8694A8] focus:border-[#1668E8]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
+                  <label
+                    htmlFor="regPhone"
+                    className="mb-1.5 block text-[13px] font-bold text-[#1C2430]"
+                  >
                     No. WhatsApp
                   </label>
-                  <div style={{ position: "relative" }}>
-                    <Phone
-                      style={{
-                        position: "absolute",
-                        left: "14px",
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        width: "18px",
-                        height: "18px",
-                        color: "#6B7280",
-                      }}
-                    />
+                  <div className="relative">
+                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#5E6E88]" />
                     <input
+                      id="regPhone"
                       type="tel"
                       required
+                      autoComplete="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="0812-3456-7890"
-                      style={{
-                        width: "100%",
-                        height: "46px",
-                        padding: "0 16px 0 44px",
-                        borderRadius: "12px",
-                        background: "#FFFFFF",
-                        border: "2px solid #1C2430",
-                        boxShadow: "inset 2px 2px 0px rgba(0,0,0,0.06)",
-                        fontSize: "14px",
-                        outline: "none",
-                        color: "#1C2430",
-                      }}
+                      className="min-h-[46px] w-full rounded-xl border-2 border-[#1C2430] bg-white pl-11 pr-4 text-base text-[#1C2430] shadow-[inset_2px_2px_0px_rgba(0,0,0,0.06)] outline-none placeholder:text-[#8694A8] focus:border-[#1668E8]"
                     />
                   </div>
                 </div>
 
-                <TurnstileWidget
-                  onVerify={setTurnstileToken}
-                  resetSignal={turnstileReset}
-                />
+                <TurnstileWidget onVerify={setTurnstileToken} resetSignal={turnstileReset} />
 
                 <motion.button
                   type="submit"
                   disabled={creatingOrder || pricingLoading || !pricing}
-                  whileHover={{ scale: 1.01 }}
-                  whileTap={{ scale: 0.98, x: 2, y: 2 }}
-                  style={{
-                    width: "100%",
-                    height: "50px",
-                    borderRadius: "14px",
-                    background: "#1668E8",
-                    color: "#FFFFFF",
-                    border: "2.5px solid #1C2430",
-                    boxShadow: "4px 4px 0px #1C2430",
-                    fontWeight: 800,
-                    fontSize: "14.5px",
-                    cursor: creatingOrder || pricingLoading || !pricing ? "not-allowed" : "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "10px",
-                    marginTop: "6px",
-                    opacity: pricingLoading || !pricing ? 0.7 : 1,
-                  }}
+                  whileHover={{ scale: creatingOrder ? 1 : 1.01 }}
+                  whileTap={{ scale: creatingOrder ? 1 : 0.98, x: 2, y: 2 }}
+                  className={`mt-1 flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-[14px] border-[2.5px] border-[#1C2430] bg-[#1668E8] px-4 text-[14.5px] font-extrabold text-white shadow-[4px_4px_0px_#1C2430] transition-opacity ${
+                    creatingOrder || pricingLoading || !pricing
+                      ? "cursor-not-allowed opacity-70"
+                      : "cursor-pointer"
+                  }`}
                 >
-                  {creatingOrder
-                    ? "Menyiapkan QRIS SumoPod..."
-                    : "Buat Pesanan & Bayar QRIS SumoPod"}
-                  <ArrowRight style={{ width: "18px", height: "18px" }} />
+                  <span>
+                    {creatingOrder
+                      ? "Menyiapkan QRIS SumoPod..."
+                      : "Buat Pesanan & Bayar QRIS SumoPod"}
+                  </span>
+                  <ArrowRight className="h-[18px] w-[18px] shrink-0" />
                 </motion.button>
               </form>
             )}
-          </div>
 
-          {/* FOOTER SWITCH TO LOGIN */}
-          <div
-            style={{
-              marginTop: "24px",
-              paddingTop: "16px",
-              borderTop: "2px dashed rgba(28,36,48,0.2)",
-              textAlign: "center",
-              fontSize: "13.5px",
-            }}
+            {/* FOOTER SWITCH TO LOGIN */}
+            <div className="mt-6 border-t-2 border-dashed border-[#1C2430]/20 pt-4 text-center text-[13.5px]">
+              <span className="text-[#33425C]">Sudah memiliki akun terdaftar? </span>
+              <Link href="/login" className="font-extrabold text-[#1668E8] underline">
+                Masuk di sini
+              </Link>
+            </div>
+          </motion.div>
+
+          {/* RIGHT COLUMN (5/12, DESKTOP ONLY): DARK CHARCOAL ORDER SUMMARY, COUPON & BENEFITS */}
+          <motion.aside
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: 0.08, ease: "easeOut" }}
+            className="hidden min-w-0 flex-col justify-between rounded-[26px] border-[2.5px] border-[#1C2430] bg-[#131B26] p-7 text-white shadow-[6px_6px_0px_rgba(28,36,48,0.28)] lg:sticky lg:top-8 lg:col-span-5 lg:flex"
           >
-            <span>Sudah memiliki akun terdaftar? </span>
-            <Link href="/login" style={{ fontWeight: 800, color: "#1668E8", textDecoration: "underline" }}>
-              Masuk di sini
-            </Link>
-          </div>
-        </motion.div>
+            <div>
+              {/* BADGE SUMOPOD QRIS */}
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+                <span className="rounded-lg bg-[#C3F53C] px-3 py-1 text-[11px] font-extrabold tracking-wider text-[#1C2430]">
+                  {packageBadge}
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-xs text-[#94A3B8]">
+                  <Zap className="h-3.5 w-3.5 text-[#C3F53C]" />
+                  <span>SumoPod QRIS Realtime</span>
+                </span>
+              </div>
 
-        {/* RIGHT COLUMN: LIVE CMS PRICING & ORDER SUMMARY */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1, ease: "easeOut" }}
-          style={{
-            background: "#1C2430",
-            color: "#FFFFFF",
-            borderRadius: "28px",
-            border: "2.5px solid #1C2430",
-            boxShadow: "6px 6px 0px rgba(28,36,48,0.25)",
-            padding: "36px 32px",
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-          }}
-        >
-          <div>
-            {/* BADGE SUMOPOD QRIS */}
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", gap: "8px", flexWrap: "wrap" }}>
-              <span
-                style={{
-                  background: "#C3F53C",
-                  color: "#1C2430",
-                  padding: "4px 12px",
-                  borderRadius: "8px",
-                  fontWeight: 800,
-                  fontSize: "11px",
-                  letterSpacing: "0.04em",
-                }}
+              <h2
+                className="mb-2 text-[26px] font-extrabold leading-tight tracking-tight text-white"
+                style={{ fontFamily: "var(--f-display, system-ui, sans-serif)" }}
               >
-                {pricingLoading ? "MEMUAT..." : pricing?.discountBadge || "AKSES LIFETIME"}
-              </span>
-              <span style={{ fontSize: "12px", color: "#94A3B8", display: "flex", alignItems: "center", gap: "6px" }}>
-                <Zap style={{ width: "13px", height: "13px", color: "#C3F53C" }} />
-                SumoPod QRIS Realtime
-              </span>
-            </div>
+                {packageTitle}
+              </h2>
 
-            <h2 style={{ fontSize: "28px", fontWeight: 800, letterSpacing: "-0.03em", marginBottom: "8px" }}>
-              {pricingLoading ? "Memuat Paket..." : pricing?.title || "DentsWeb Motion Class"}
-            </h2>
-
-            {pricingError ? (
-              <div style={{ fontSize: "13px", color: "#FCA5A5", marginBottom: "18px" }}>
-                {pricingError}
-              </div>
-            ) : (
-              <div style={{ display: "flex", alignItems: "baseline", gap: "10px", marginBottom: "14px", flexWrap: "wrap" }}>
-                {pricing && pricing.originalPrice > (displayFinalPrice ?? pricing.salePrice) && (
-                  <span style={{ fontSize: "15px", color: "#94A3B8", textDecoration: "line-through" }}>
-                    Rp {pricing.originalPrice.toLocaleString("id-ID")}
+              {pricingError ? (
+                <div className="mb-4 text-[13px] text-[#FCA5A5]">{pricingError}</div>
+              ) : (
+                <div className="mb-3 flex flex-wrap items-baseline gap-2.5">
+                  {pricing &&
+                    displayFinalPrice !== undefined &&
+                    pricing.originalPrice > displayFinalPrice && (
+                      <span className="text-[15px] text-[#94A3B8] line-through">
+                        {formatRupiah(pricing.originalPrice)}
+                      </span>
+                    )}
+                  <span className="text-4xl font-black text-white">
+                    {displayFinalPrice !== undefined
+                      ? formatRupiah(displayFinalPrice)
+                      : "Memuat harga..."}
                   </span>
-                )}
-                <span style={{ fontSize: "36px", fontWeight: 900, color: "#FFFFFF" }}>
-                  {displayFinalPrice !== undefined
-                    ? `Rp ${displayFinalPrice.toLocaleString("id-ID")}`
-                    : "Memuat harga..."}
-                </span>
-              </div>
-            )}
-
-            <p style={{ fontSize: "13px", color: "#94A3B8", marginBottom: "24px" }}>
-              {pricing?.guaranteeText || "Sekali bayar · Akses selamanya · Update materi gratis."}
-            </p>
-
-            {/* ORDER BOX */}
-            <div
-              style={{
-                background: "rgba(255,255,255,0.06)",
-                border: "1px solid rgba(255,255,255,0.12)",
-                borderRadius: "16px",
-                padding: "18px",
-                marginBottom: "20px",
-              }}
-            >
-              <div style={{ fontSize: "13px", fontWeight: 700, color: "#94A3B8", marginBottom: "10px" }}>
-                Pesananmu:
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 800, fontSize: "14.5px", gap: "10px" }}>
-                <span>{pricing?.title || "Paket Akses Kelas"}</span>
-                <span>
-                  {pricing ? `Rp ${pricing.salePrice.toLocaleString("id-ID")}` : "—"}
-                </span>
-              </div>
-
-              {discountInfo?.valid && (
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#C3F53C", fontWeight: 800, fontSize: "13px", marginTop: "12px", paddingTop: "10px", borderTop: "1px dashed rgba(255,255,255,0.15)" }}>
-                  <span>Diskon Kupon ({discountInfo.discountPercent}%)</span>
-                  <span>- Rp {(discountInfo.discountAmount || 0).toLocaleString("id-ID")}</span>
                 </div>
               )}
 
-              {(verifiedOrder || pendingOrder) && displayFinalPrice !== undefined && (
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", color: "#C3F53C", fontWeight: 800, fontSize: "13.5px", marginTop: "12px", paddingTop: "10px", borderTop: "1px dashed rgba(255,255,255,0.15)" }}>
-                  <span>{verifiedOrder ? "Total Dibayar" : "Total Tagihan QRIS"}</span>
-                  <span>Rp {displayFinalPrice.toLocaleString("id-ID")}</span>
+              <p className="mb-6 text-[13px] text-[#94A3B8]">
+                {pricing?.guaranteeText || "Sekali bayar · Akses selamanya · Update materi gratis."}
+              </p>
+
+              {/* ORDER SUMMARY BOX */}
+              <div className="mb-5 rounded-2xl border border-white/15 bg-white/[0.06] p-4">
+                <div className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#94A3B8]">
+                  Pesananmu
+                </div>
+                <div className="flex items-center justify-between gap-3 text-sm font-extrabold">
+                  <span>{pricing?.title || "Paket Akses Kelas"}</span>
+                  <span className="shrink-0">
+                    {pricing ? formatRupiah(pricing.salePrice) : "—"}
+                  </span>
+                </div>
+
+                {discountInfo?.valid && (
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-white/15 pt-2.5 text-[13px] font-extrabold text-[#C3F53C]">
+                    <span>Diskon Kupon ({discountInfo.discountPercent}%)</span>
+                    <span>- {formatRupiah(discountInfo.discountAmount || 0)}</span>
+                  </div>
+                )}
+
+                {(verifiedOrder || pendingOrder) && displayFinalPrice !== undefined && (
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-white/15 pt-2.5 text-[13.5px] font-extrabold text-[#C3F53C]">
+                    <span>{verifiedOrder ? "Total Dibayar" : "Total Tagihan QRIS"}</span>
+                    <span>{formatRupiah(displayFinalPrice)}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* DESKTOP COUPON INPUT */}
+              {!couponLocked && (
+                <div className="mb-6">
+                  <label
+                    htmlFor="desktopCouponCode"
+                    className="mb-1.5 block text-xs font-bold text-[#CBD5E1]"
+                  >
+                    Punya Kode Kupon Diskon?
+                  </label>
+                  <div className="flex gap-2">
+                    <div className="relative min-w-0 flex-1">
+                      <Tag className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+                      <input
+                        id="desktopCouponCode"
+                        type="text"
+                        value={couponCode}
+                        onChange={(e) => setCouponCode(e.target.value)}
+                        placeholder="Masukkan kode kupon"
+                        className="h-10 w-full rounded-[10px] border border-white/20 bg-white/[0.08] pl-9 pr-3 text-[13px] font-bold uppercase text-white outline-none placeholder:text-[#94A3B8] focus:border-[#C3F53C]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleApplyCoupon}
+                      disabled={checkingCoupon || !couponCode.trim()}
+                      className="h-10 shrink-0 cursor-pointer rounded-[10px] bg-[#C3F53C] px-4 text-[13px] font-extrabold text-[#1C2430] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {checkingCoupon ? "Cek..." : "Terapkan"}
+                    </button>
+                  </div>
+                  {discountInfo && (
+                    <div
+                      className={`mt-1.5 text-xs ${
+                        discountInfo.valid ? "text-[#C3F53C]" : "text-[#FCA5A5]"
+                      }`}
+                    >
+                      {discountInfo.valid
+                        ? `Kupon berhasil diterapkan! Hemat ${discountInfo.discountPercent}%.`
+                        : discountInfo.reason}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* CHECKLIST FITUR DARI LIVE CMS */}
+              {pricing?.features && pricing.features.length > 0 && (
+                <div className="grid gap-2.5 text-[13px] text-[#E2E8F0]">
+                  {pricing.features.map((feat, idx) => (
+                    <div key={idx} className="flex items-start gap-2.5">
+                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#C3F53C]" />
+                      <span>{feat}</span>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* KUPON DISKON INPUT (ACTIVE BEFORE ORDER CREATION) */}
-            {!couponLocked && (
-              <div style={{ marginBottom: "22px" }}>
-                <label style={{ display: "block", fontSize: "12px", fontWeight: 700, color: "#CBD5E1", marginBottom: "6px" }}>
-                  Punya Kode Kupon Diskon?
-                </label>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <div style={{ position: "relative", flex: 1 }}>
-                    <Tag style={{ position: "absolute", left: "12px", top: "50%", transform: "translateY(-50%)", width: "16px", height: "16px", color: "#94A3B8" }} />
-                    <input
-                      type="text"
-                      value={couponCode}
-                      onChange={(e) => setCouponCode(e.target.value)}
-                      placeholder="Masukkan kode kupon"
-                      style={{
-                        width: "100%",
-                        height: "40px",
-                        padding: "0 12px 0 38px",
-                        borderRadius: "10px",
-                        background: "rgba(255,255,255,0.08)",
-                        border: "1px solid rgba(255,255,255,0.2)",
-                        color: "#FFFFFF",
-                        fontSize: "13px",
-                        fontWeight: 700,
-                        outline: "none",
-                        textTransform: "uppercase",
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleApplyCoupon}
-                    disabled={checkingCoupon || !couponCode.trim()}
-                    style={{
-                      background: "#C3F53C",
-                      color: "#1C2430",
-                      border: "none",
-                      borderRadius: "10px",
-                      padding: "0 16px",
-                      fontWeight: 800,
-                      fontSize: "13px",
-                      cursor: checkingCoupon || !couponCode.trim() ? "not-allowed" : "pointer",
-                    }}
-                  >
-                    {checkingCoupon ? "Cek..." : "Terapkan"}
-                  </button>
-                </div>
-                {discountInfo && (
-                  <div style={{ fontSize: "12px", marginTop: "6px", color: discountInfo.valid ? "#C3F53C" : "#FCA5A5" }}>
-                    {discountInfo.valid
-                      ? `Kupon berhasil diterapkan! Hemat ${discountInfo.discountPercent}%.`
-                      : discountInfo.reason}
-                  </div>
-                )}
-              </div>
-            )}
+            {/* TRUST BADGE */}
+            <div className="mt-6 flex items-center gap-2.5 border-t border-white/10 pt-4 text-xs text-[#94A3B8]">
+              <ShieldCheck className="h-[18px] w-[18px] shrink-0 text-[#C3F53C]" />
+              <span>Akses lifetime terenkripsi dengan verifikasi pembayaran QRIS SumoPod</span>
+            </div>
+          </motion.aside>
+        </div>
 
-            {/* CHECKLIST FITUR DARI LIVE CMS */}
-            {pricing?.features && pricing.features.length > 0 && (
-              <div style={{ display: "grid", gap: "10px", fontSize: "13px", color: "#E2E8F0" }}>
-                {pricing.features.map((feat, idx) => (
-                  <div key={idx} style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                    <CheckCircle2 style={{ width: "16px", height: "16px", color: "#C3F53C", flexShrink: 0 }} />
-                    <span>{feat}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* TRUST BADGE */}
-          <div
-            style={{
-              marginTop: "24px",
-              paddingTop: "16px",
-              borderTop: "1px solid rgba(255,255,255,0.1)",
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
-              fontSize: "12px",
-              color: "#94A3B8",
-            }}
-          >
-            <ShieldCheck style={{ width: "18px", height: "18px", color: "#C3F53C", flexShrink: 0 }} />
-            <span>Akses lifetime terenkripsi dengan verifikasi pembayaran QRIS SumoPod</span>
-          </div>
-        </motion.div>
+        {/* CLEAN LEGAL FOOTER */}
+        <footer className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-2 text-center text-xs font-semibold text-[#5E6E88]">
+          <Link href="/terms" className="transition-colors hover:text-[#1C2430] hover:underline">
+            Syarat &amp; Ketentuan
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link href="/privacy" className="transition-colors hover:text-[#1C2430] hover:underline">
+            Privasi
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link href="/refund" className="transition-colors hover:text-[#1C2430] hover:underline">
+            Refund
+          </Link>
+        </footer>
       </div>
     </div>
   );
@@ -1552,17 +1291,7 @@ export default function RegisterPage() {
   return (
     <Suspense
       fallback={
-        <div
-          style={{
-            minHeight: "100vh",
-            display: "grid",
-            placeItems: "center",
-            background: "var(--bg, #F4F1EA)",
-            color: "var(--ink, #1C2430)",
-            fontFamily: "var(--f-body, system-ui, sans-serif)",
-            fontWeight: 700,
-          }}
-        >
+        <div className="grid min-h-[100dvh] place-items-center bg-[#FAF8F5] px-4 text-sm font-bold text-[#1C2430]">
           Memuat Halaman Pendaftaran...
         </div>
       }

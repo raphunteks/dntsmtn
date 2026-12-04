@@ -1940,16 +1940,22 @@ interface UpdateFormState {
   id: string | null;
   date: string;
   tag: string;
+  version: string;
   title: string;
   description: string;
+  downloadUrl: string;
+  installPrompt: string;
 }
 
 const createEmptyUpdateForm = (): UpdateFormState => ({
   id: null,
   date: new Date().toISOString().slice(0, 10),
   tag: "v2.4.0 · FITUR",
+  version: "",
   title: "",
   description: "",
+  downloadUrl: "",
+  installPrompt: "",
 });
 
 export function AdminUpdatesPanel({ onNotify, onCountChange }: AdminNotifyProps) {
@@ -1997,6 +2003,9 @@ export function AdminUpdatesPanel({ onNotify, onCountChange }: AdminNotifyProps)
       tag: form.tag.trim() || "UPDATE",
       title: form.title.trim(),
       description: form.description.trim(),
+      ...(form.version.trim() ? { version: form.version.trim() } : {}),
+      ...(form.downloadUrl.trim() ? { downloadUrl: form.downloadUrl.trim() } : {}),
+      ...(form.installPrompt.trim() ? { installPrompt: form.installPrompt.trim() } : {}),
     };
 
     setSaving(true);
@@ -2133,7 +2142,7 @@ export function AdminUpdatesPanel({ onNotify, onCountChange }: AdminNotifyProps)
             </div>
 
             <div>
-              <label style={LABEL_STYLE} htmlFor="upd-tag">Tag / Versi *</label>
+              <label style={LABEL_STYLE} htmlFor="upd-tag">Tag / Label *</label>
               <input
                 id="upd-tag"
                 type="text"
@@ -2141,6 +2150,18 @@ export function AdminUpdatesPanel({ onNotify, onCountChange }: AdminNotifyProps)
                 value={form.tag}
                 onChange={(e) => setForm({ ...form, tag: e.target.value })}
                 placeholder="v2.4.0 · FITUR"
+                style={INPUT_STYLE}
+              />
+            </div>
+
+            <div>
+              <label style={LABEL_STYLE} htmlFor="upd-version">Versi Rilis (Opsional)</label>
+              <input
+                id="upd-version"
+                type="text"
+                value={form.version}
+                onChange={(e) => setForm({ ...form, version: e.target.value })}
+                placeholder="v2.4.0"
                 style={INPUT_STYLE}
               />
             </div>
@@ -2169,6 +2190,30 @@ export function AdminUpdatesPanel({ onNotify, onCountChange }: AdminNotifyProps)
               onChange={(e) => setForm({ ...form, description: e.target.value })}
               placeholder="Tuliskan rincian perubahan yang dirilis..."
               style={{ ...INPUT_STYLE, resize: "vertical" }}
+            />
+          </div>
+
+          <div>
+            <label style={LABEL_STYLE} htmlFor="upd-download-url">URL Download Paket Skill (Opsional)</label>
+            <input
+              id="upd-download-url"
+              type="text"
+              value={form.downloadUrl}
+              onChange={(e) => setForm({ ...form, downloadUrl: e.target.value })}
+              placeholder="https://... atau /installers/skill.zip (opsional)"
+              style={INPUT_STYLE}
+            />
+          </div>
+
+          <div>
+            <label style={LABEL_STYLE} htmlFor="upd-install-prompt">Install Prompt Skill (Opsional)</label>
+            <textarea
+              id="upd-install-prompt"
+              rows={3}
+              value={form.installPrompt}
+              onChange={(e) => setForm({ ...form, installPrompt: e.target.value })}
+              placeholder="Prompt instalasi skill untuk tab Download Skill member (opsional)"
+              style={{ ...INPUT_STYLE, fontFamily: "var(--f-mono, monospace)", resize: "vertical" }}
             />
           </div>
 
@@ -2248,9 +2293,40 @@ export function AdminUpdatesPanel({ onNotify, onCountChange }: AdminNotifyProps)
                   >
                     {upd.tag}
                   </span>
+                  {upd.version && (
+                    <span
+                      style={{
+                        background: "#C3F53C",
+                        color: "#1C2430",
+                        border: "1.5px solid #1C2430",
+                        padding: "2px 9px",
+                        borderRadius: "6px",
+                        fontSize: "11.5px",
+                        fontWeight: 900,
+                        fontFamily: "var(--f-mono, monospace)",
+                      }}
+                    >
+                      {upd.version}
+                    </span>
+                  )}
                   <span style={{ fontSize: "12.5px", fontWeight: 700, color: "#6B7280", fontFamily: "var(--f-mono, monospace)" }}>
                     {upd.date}
                   </span>
+                  {(upd.downloadUrl || upd.installPrompt) && (
+                    <span
+                      style={{
+                        background: "#E0F2FE",
+                        color: "#0C4A6E",
+                        border: "1px solid #0284C7",
+                        padding: "2px 8px",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        fontWeight: 800,
+                      }}
+                    >
+                      Sinkron Download Skill
+                    </span>
+                  )}
                 </div>
 
                 <div style={{ display: "flex", gap: "8px" }}>
@@ -2261,8 +2337,11 @@ export function AdminUpdatesPanel({ onNotify, onCountChange }: AdminNotifyProps)
                         id: upd.id,
                         date: upd.date,
                         tag: upd.tag,
+                        version: upd.version || "",
                         title: upd.title,
                         description: upd.description,
+                        downloadUrl: upd.downloadUrl || "",
+                        installPrompt: upd.installPrompt || "",
                       });
                       setFormOpen(true);
                     }}

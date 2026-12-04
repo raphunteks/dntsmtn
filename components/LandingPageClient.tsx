@@ -1541,6 +1541,9 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
             <Link href="/login">Masuk Member</Link>
             <a href="#harga">Harga</a>
             <a href="#faq">FAQ</a>
+            <Link href="/terms">Syarat &amp; Ketentuan</Link>
+            <Link href="/privacy">Privasi</Link>
+            <Link href="/refund">Kebijakan Refund</Link>
             <a id="igLink" href="https://instagram.com/onelinemotion" target="_blank" rel="noopener noreferrer">
               Instagram
             </a>

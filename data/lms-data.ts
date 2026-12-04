@@ -60,6 +60,9 @@ export interface UpdateItem {
   tag: string;
   title: string;
   description: string;
+  version?: string;
+  downloadUrl?: string;
+  installPrompt?: string;
 }
 
 export const lmsModules: ModuleItem[] = [
@@ -853,8 +856,10 @@ export const lmsUpdates: UpdateItem[] = [
     id: "u-1",
     date: "25 November 2026",
     tag: "SKILL UPDATE",
-    title: "Rilis DentsWeb Motion v2.3.0",
+    title: "Rilis DentsWeb Motion v2.4.0",
     description: "Engine diperbarui dengan nama resmi DentsWeb Motion. Menambahkan resep Bikin dari Nol, integrasi ElevenLabs tanpa API key, dan 10 walking cycle studio presets.",
+    version: "v2.4.0",
+    installPrompt: "Pasang skill DentsWeb Motion v2.4.0 dari file zip ini tanpa diekstrak, lalu verifikasi file SKILL.md dan plugin suara ElevenLabs sudah aktif.",
   },
   {
     id: "u-2",

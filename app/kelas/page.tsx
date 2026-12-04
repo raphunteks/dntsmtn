@@ -56,11 +56,49 @@ import {
   RefreshCw,
   Trash2,
   LogOut,
+  BookmarkPlus,
+  Command,
+  FileDown,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { AppSidebar } from "@/components/dashboard/AppSidebar";
+import {
+  OfficialCertificateCard,
+  type OfficialCertificateData,
+} from "@/components/certificate/OfficialCertificateCard";
+import {
+  MemberCmdKModal,
+  MemberDownloadSkillTab,
+  MemberMobileBottomNav,
+  MemberSmartDashboard,
+} from "@/components/member/MemberOverpowerWidgets";
+import type { SavedPromptItem } from "@/lib/storage";
 import type { ModuleItem, LessonItem, PromptItem, StyleItem, KamusItem, EffectItem, UpdateItem } from "@/data/lms-data";
 import { lmsModules, lmsPrompts, lmsStyles, lmsKamus, lmsEffects, lmsUpdates } from "@/data/lms-data";
+
+function extractPromptTokens(text: string): string[] {
+  const regex = /\[([^\[\]]{1,40})\]/g;
+  const seen = new Set<string>();
+  const tokens: string[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(text)) !== null) {
+    const token = match[1].trim();
+    if (token && !seen.has(token)) {
+      seen.add(token);
+      tokens.push(token);
+    }
+  }
+  return tokens;
+}
+
+function interpolatePromptText(text: string, values?: Record<string, string>): string {
+  if (!values) return text;
+  return text.replace(/\[([^\[\]]{1,40})\]/g, (full, rawToken: string) => {
+    const key = rawToken.trim();
+    const val = values[key]?.trim();
+    return val ? val : full;
+  });
+}
 
 export default function MemberLmsPage() {
   const router = useRouter();
@@ -88,6 +126,24 @@ export default function MemberLmsPage() {
   const [checkedTasks, setCheckedTasks] = useState<string[]>([]);
   const [copiedPromptsCount, setCopiedPromptsCount] = useState(0);
   const [activeLesson, setActiveLesson] = useState<LessonItem | null>(null);
+
+  // Phase-1 Overpower State (Favorites, Library, Activity, Cmd+K, Inline Fill, Certificate)
+  const [favoritePrompts, setFavoritePrompts] = useState<string[]>([]);
+  const [favoriteStyles, setFavoriteStyles] = useState<string[]>([]);
+  const [savedPrompts, setSavedPrompts] = useState<SavedPromptItem[]>([]);
+  const [activityDays, setActivityDays] = useState<{ day: string; active: boolean; count: number }[]>([]);
+  const [activityLog, setActivityLog] = useState<Record<string, number>>({});
+  const [lastSeenUpdateId, setLastSeenUpdateId] = useState<string>("");
+  const [showCmdK, setShowCmdK] = useState(false);
+  const [promptInlineValues, setPromptInlineValues] = useState<Record<string, Record<string, string>>>({});
+  const [showOnlyFavPrompts, setShowOnlyFavPrompts] = useState(false);
+  const [showOnlyFavStyles, setShowOnlyFavStyles] = useState(false);
+  const [savingCustomPrompt, setSavingCustomPrompt] = useState(false);
+  const [customPromptTitle, setCustomPromptTitle] = useState("");
+  const [certificate, setCertificate] = useState<OfficialCertificateData | null>(null);
+  const [certEligible, setCertEligible] = useState(false);
+  const [certLoading, setCertLoading] = useState(true);
+  const [issuingCert, setIssuingCert] = useState(false);
 
   // Profile Management State (Tab Akun Saya)
   const [profile, setProfile] = useState<{
@@ -147,9 +203,10 @@ export default function MemberLmsPage() {
 
     async function loadProtectedLms() {
       try {
-        const [lmsRes, profileRes] = await Promise.all([
+        const [lmsRes, profileRes, certRes] = await Promise.all([
           fetch("/api/lms/data", { cache: "no-store" }),
           fetch("/api/member/profile", { cache: "no-store" }),
+          fetch("/api/member/certificate", { cache: "no-store" }).catch(() => null),
         ]);
 
         if (
@@ -162,9 +219,10 @@ export default function MemberLmsPage() {
           return;
         }
 
-        const [lmsJson, profileJson] = await Promise.all([
+        const [lmsJson, profileJson, certJson] = await Promise.all([
           lmsRes.json().catch(() => null),
           profileRes.json().catch(() => null),
+          certRes ? certRes.json().catch(() => null) : Promise.resolve(null),
         ]);
 
         if (!active) return;
@@ -192,6 +250,16 @@ export default function MemberLmsPage() {
             setCompletedLessons(lmsJson.data.progress.completedLessons || []);
             setCheckedTasks(lmsJson.data.progress.checkedTasks || []);
             setCopiedPromptsCount(lmsJson.data.progress.copiedPromptsCount || 0);
+            setFavoritePrompts(Array.isArray(lmsJson.data.progress.favoritePrompts) ? lmsJson.data.progress.favoritePrompts : []);
+            setFavoriteStyles(Array.isArray(lmsJson.data.progress.favoriteStyles) ? lmsJson.data.progress.favoriteStyles : []);
+            setSavedPrompts(Array.isArray(lmsJson.data.progress.savedPrompts) ? lmsJson.data.progress.savedPrompts : []);
+            setActivityDays(Array.isArray(lmsJson.data.progress.activityDays) ? lmsJson.data.progress.activityDays : []);
+            setActivityLog(
+              lmsJson.data.progress.activityLog && typeof lmsJson.data.progress.activityLog === "object"
+                ? lmsJson.data.progress.activityLog
+                : {}
+            );
+            setLastSeenUpdateId(typeof lmsJson.data.progress.lastSeenUpdateId === "string" ? lmsJson.data.progress.lastSeenUpdateId : "");
           }
           if (lmsJson.data.user) {
             if (lmsJson.data.user.email) setUserEmail(lmsJson.data.user.email);
@@ -209,6 +277,12 @@ export default function MemberLmsPage() {
           if (profileJson.data.name) setUserName(profileJson.data.name);
           if (profileJson.data.email) setUserEmail(profileJson.data.email);
         }
+
+        if (certJson?.ok && certJson.data) {
+          setCertificate(certJson.data.certificate || null);
+          setCertEligible(Boolean(certJson.data.eligible));
+        }
+        setCertLoading(false);
 
         setAuthChecked(true);
       } catch (err) {
@@ -376,6 +450,40 @@ export default function MemberLmsPage() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, [isPlayerDocked]);
 
+  // Global Cmd+K / Ctrl+K shortcut for quick search modal
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowCmdK((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const hasUnreadUpdates = Boolean(updates[0]?.id && updates[0].id !== lastSeenUpdateId);
+
+  // Mark latest changelog update as seen when member visits tab updates
+  useEffect(() => {
+    const latestId = updates[0]?.id;
+    if (activeTab === "updates" && latestId && latestId !== lastSeenUpdateId) {
+      setLastSeenUpdateId(latestId);
+      fetch("/api/lms/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_updates_seen", updateId: latestId }),
+      }).catch((err) => {
+        console.error("Gagal menandai changelog telah dibaca:", err);
+      });
+    }
+  }, [activeTab, updates, lastSeenUpdateId]);
+
+  const showToast = (message: string) => {
+    setCopyFeedback(message);
+    setTimeout(() => setCopyFeedback(null), 2500);
+  };
+
   // Toggle Lesson Completion
   const handleToggleLesson = async (lessonId: string) => {
     const isCompleted = completedLessons.includes(lessonId);
@@ -385,11 +493,16 @@ export default function MemberLmsPage() {
     setCompletedLessons(updated);
 
     try {
-      await fetch("/api/lms/progress", {
+      const res = await fetch("/api/lms/progress", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "toggle_lesson", lessonId }),
       });
+      const json = await res.json().catch(() => null);
+      if (json?.ok && json.data) {
+        if (Array.isArray(json.data.activityDays)) setActivityDays(json.data.activityDays);
+        if (json.data.activityLog) setActivityLog(json.data.activityLog);
+      }
     } catch (err) {
       console.error("Gagal sinkron progres ke cloud:", err);
     }
@@ -404,11 +517,16 @@ export default function MemberLmsPage() {
     setCheckedTasks(updated);
 
     try {
-      await fetch("/api/lms/progress", {
+      const res = await fetch("/api/lms/progress", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "toggle_task", taskId }),
       });
+      const json = await res.json().catch(() => null);
+      if (json?.ok && json.data) {
+        if (Array.isArray(json.data.activityDays)) setActivityDays(json.data.activityDays);
+        if (json.data.activityLog) setActivityLog(json.data.activityLog);
+      }
     } catch (err) {
       console.error("Gagal sinkron checklist ke cloud:", err);
     }
@@ -417,18 +535,169 @@ export default function MemberLmsPage() {
   // Copy Prompt to Clipboard
   const handleCopyPrompt = async (text: string, label: string = "Prompt") => {
     await navigator.clipboard.writeText(text);
-    setCopyFeedback(`${label} berhasil disalin!`);
+    showToast(`${label} berhasil disalin!`);
     setCopiedPromptsCount((prev) => prev + 1);
-    setTimeout(() => setCopyFeedback(null), 2500);
 
     try {
-      await fetch("/api/lms/progress", {
+      const res = await fetch("/api/lms/progress", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "increment_prompt_copy" }),
       });
+      const json = await res.json().catch(() => null);
+      if (json?.ok && json.data) {
+        if (Array.isArray(json.data.activityDays)) setActivityDays(json.data.activityDays);
+        if (json.data.activityLog) setActivityLog(json.data.activityLog);
+      }
     } catch (err) {
       console.error("Error copy telemetry:", err);
+    }
+  };
+
+  // Toggle Favorite Prompt
+  const handleToggleFavoritePrompt = async (promptId: string) => {
+    const exists = favoritePrompts.includes(promptId);
+    const updated = exists
+      ? favoritePrompts.filter((id) => id !== promptId)
+      : [...favoritePrompts, promptId];
+    setFavoritePrompts(updated);
+
+    try {
+      const res = await fetch("/api/lms/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "toggle_favorite_prompt", promptId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (json?.ok && Array.isArray(json.data?.favoritePrompts)) {
+        setFavoritePrompts(json.data.favoritePrompts);
+      }
+    } catch (err) {
+      console.error("Gagal simpan favorit prompt:", err);
+    }
+  };
+
+  // Toggle Favorite Style
+  const handleToggleFavoriteStyle = async (styleId: string) => {
+    const exists = favoriteStyles.includes(styleId);
+    const updated = exists
+      ? favoriteStyles.filter((id) => id !== styleId)
+      : [...favoriteStyles, styleId];
+    setFavoriteStyles(updated);
+
+    try {
+      const res = await fetch("/api/lms/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "toggle_favorite_style", styleId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (json?.ok && Array.isArray(json.data?.favoriteStyles)) {
+        setFavoriteStyles(json.data.favoriteStyles);
+      }
+    } catch (err) {
+      console.error("Gagal simpan favorit gaya:", err);
+    }
+  };
+
+  // Save Custom Racik Prompt to My Library (Redis)
+  const handleSaveCustomPrompt = async () => {
+    const title = customPromptTitle.trim() || `Racikan: ${racikTopic.trim().slice(0, 48) || "Prompt Video"}`;
+    setSavingCustomPrompt(true);
+    try {
+      const res = await fetch("/api/lms/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_custom_prompt",
+          title,
+          stage: racikStyle,
+          content: generatedRacikPrompt,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json.data) {
+        if (Array.isArray(json.data.savedPrompts)) setSavedPrompts(json.data.savedPrompts);
+        if (Array.isArray(json.data.activityDays)) setActivityDays(json.data.activityDays);
+        if (json.data.activityLog) setActivityLog(json.data.activityLog);
+        setCustomPromptTitle("");
+        showToast("Prompt berhasil disimpan ke My Library!");
+      } else {
+        showToast(json?.message || "Gagal menyimpan prompt ke My Library.");
+      }
+    } catch {
+      showToast("Terjadi kesalahan jaringan saat menyimpan prompt.");
+    } finally {
+      setSavingCustomPrompt(false);
+    }
+  };
+
+  // Delete Custom Saved Prompt from My Library
+  const handleDeleteCustomPrompt = async (id: string) => {
+    const previous = savedPrompts;
+    setSavedPrompts((prev) => prev.filter((item) => item.id !== id));
+    try {
+      const res = await fetch("/api/lms/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete_custom_prompt", id }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && Array.isArray(json.data?.savedPrompts)) {
+        setSavedPrompts(json.data.savedPrompts);
+        showToast("Prompt dihapus dari My Library.");
+      } else {
+        setSavedPrompts(previous);
+      }
+    } catch {
+      setSavedPrompts(previous);
+    }
+  };
+
+  // Export Racik Prompt as .txt or .md
+  const handleExportRacikPrompt = (ext: "txt" | "md") => {
+    const slug = (customPromptTitle.trim() || racikTopic.trim() || "racik-prompt")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, "")
+      .slice(0, 40) || "racik-prompt";
+
+    const body =
+      ext === "md"
+        ? `# ${customPromptTitle.trim() || `Racikan Prompt: ${racikTopic}`}\n\n- Rasio: ${racikRatio}\n- Durasi: ${racikDuration}\n- Gaya Visual: ${racikStyle}\n- Tone: ${racikTone}\n\n\`\`\`text\n${generatedRacikPrompt}\n\`\`\`\n`
+        : generatedRacikPrompt;
+
+    const blob = new Blob([body], { type: ext === "md" ? "text/markdown;charset=utf-8" : "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dentsweb-${slug}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`File .${ext} berhasil diunduh!`);
+  };
+
+  // Issue Official Certificate via Backend API
+  const handleIssueCertificate = async (): Promise<OfficialCertificateData | null> => {
+    setIssuingCert(true);
+    try {
+      const res = await fetch("/api/member/certificate", { method: "POST" });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json.data?.certificate) {
+        setCertificate(json.data.certificate);
+        setCertEligible(Boolean(json.data.eligible));
+        showToast("Sertifikat resmi berhasil diterbitkan!");
+        return json.data.certificate as OfficialCertificateData;
+      }
+      showToast(json?.message || "Selesaikan seluruh materi kurikulum (100%) untuk menerbitkan sertifikat.");
+      return null;
+    } catch {
+      showToast("Gagal menghubungi server sertifikat.");
+      return null;
+    } finally {
+      setIssuingCert(false);
     }
   };
 
@@ -522,15 +791,29 @@ aturan:
         isCollapsed={sidebarCollapsed}
         onToggleCollapsed={() => setSidebarCollapsed(!sidebarCollapsed)}
         onLogout={handleLogout}
+        hasUnreadUpdates={hasUnreadUpdates}
+      />
+
+      {/* GLOBAL CMD+K SEARCH MODAL */}
+      <MemberCmdKModal
+        open={showCmdK}
+        onClose={() => setShowCmdK(false)}
+        modules={modules}
+        prompts={prompts}
+        styles={styles}
+        kamus={kamus}
+        effects={effects}
+        onSelectTab={(tabId) => setActiveTab(tabId)}
+        onSelectLesson={(lesson) => setActiveLesson(lesson)}
       />
 
       {/* MAIN CONTENT WRAPPER WITH DYNAMIC MARGIN */}
       <div
-        style={{
-          marginLeft: sidebarCollapsed ? "72px" : "268px",
-          transition: "margin-left 0.22s cubic-bezier(0.16, 1, 0.3, 1)",
-          minHeight: "100vh",
-        }}
+        className={
+          sidebarCollapsed
+            ? "ml-0 md:ml-[72px] min-h-screen transition-[margin-left] duration-200"
+            : "ml-0 md:ml-[268px] min-h-screen transition-[margin-left] duration-200"
+        }
       >
         {/* TOAST NOTIFICATION */}
       <AnimatePresence>
@@ -627,7 +910,7 @@ aturan:
       </AnimatePresence>
 
       {/* MAIN CONTAINER */}
-      <main style={{ maxWidth: "1400px", margin: "0 auto", padding: "28px 20px 80px" }}>
+      <main className="max-w-[1400px] mx-auto px-4 sm:px-5 pt-6 pb-24 md:pb-10">
         {/* DESKTOP STATUS & BREADCRUMB HEADER (MENGGANTIKAN HEADER GANDA) */}
         <div
           style={{
@@ -639,7 +922,7 @@ aturan:
             gap: "12px",
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
             <span
               style={{
                 width: "36px",
@@ -650,21 +933,64 @@ aturan:
                 display: "grid",
                 placeItems: "center",
                 boxShadow: "2px 2px 0px #1C2430",
+                flexShrink: 0,
               }}
             >
               <Video style={{ width: "18px", height: "18px", color: "#1C2430" }} />
             </span>
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <span style={{ fontSize: "16px", fontWeight: 800, color: "var(--ink, #1C2430)", lineHeight: 1.2 }}>
+              <span
+                className="whitespace-nowrap"
+                style={{ fontSize: "16px", fontWeight: 800, color: "var(--ink, #1C2430)", lineHeight: 1.2 }}
+              >
                 DentsWeb Motion · Studio Member LMS
               </span>
               <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted, #6B7280)" }}>
-                Platform Belajar & Generator Prompt Motion AI
+                Platform Belajar &amp; Generator Prompt Motion AI
               </span>
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => setShowCmdK(true)}
+              title="Pencarian Cepat (Cmd+K / Ctrl+K)"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                background: "#FFFFFF",
+                color: "#1C2430",
+                padding: "6px 12px",
+                borderRadius: "12px",
+                border: "2px solid #1C2430",
+                boxShadow: "2px 2px 0px #1C2430",
+                fontSize: "12.5px",
+                fontWeight: 800,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Search style={{ width: "14px", height: "14px" }} />
+              <span>Cari Cepat</span>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "2px",
+                  background: "#FAF8F5",
+                  border: "1.5px solid #1C2430",
+                  borderRadius: "6px",
+                  padding: "1px 5px",
+                  fontSize: "10.5px",
+                  fontFamily: "var(--f-mono, monospace)",
+                }}
+              >
+                <Command style={{ width: "10px", height: "10px" }} />K
+              </span>
+            </button>
+
             <div
               style={{
                 display: "flex",
@@ -677,6 +1003,7 @@ aturan:
                 boxShadow: "2px 2px 0px #1C2430",
                 fontSize: "12.5px",
                 fontWeight: 800,
+                whiteSpace: "nowrap",
               }}
             >
               <div
@@ -855,6 +1182,30 @@ aturan:
                 </div>
               </div>
             </div>
+
+            {/* SMART DASHBOARD WIDGETS (STEPPER, 7-DAY ACTIVITY, STREAK & XP, DAILY TERM, FAVORITES) */}
+            <MemberSmartDashboard
+              userName={displayName}
+              modules={modules}
+              completedLessons={completedLessons}
+              checkedTasks={checkedTasks}
+              copiedPromptsCount={copiedPromptsCount}
+              activityDays={activityDays}
+              activityLog={activityLog}
+              kamus={kamus}
+              prompts={prompts}
+              favoritePrompts={favoritePrompts}
+              savedPromptsCount={savedPrompts.length}
+              latestUpdate={updates[0] || null}
+              hasUnreadUpdates={hasUnreadUpdates}
+              onOpenTab={(tabId) => setActiveTab(tabId)}
+              onOpenLesson={(lesson) => setActiveLesson(lesson)}
+              onCopyPrompt={handleCopyPrompt}
+              onOpenFavoritePrompts={() => {
+                setShowOnlyFavPrompts(true);
+                setActiveTab("prompts");
+              }}
+            />
 
             {/* ROADMAP GRID (8 MODUL) */}
             <div>
@@ -1264,479 +1615,996 @@ aturan:
         )}
 
         {/* ========================================================= */}
-        {/* TAB 3: RACIK PROMPT STUDIO (6-STEP REAKSI INSTAN)        */}
+        {/* TAB 3: RACIK PROMPT STUDIO (PRO + STICKY PREVIEW + LIBRARY) */}
         {/* ========================================================= */}
-        {activeTab === "racik" && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: "28px" }}>
-            {/* BUILDER CONTROLS */}
-            <div
-              style={{
-                background: "var(--surface, #EBE6DC)",
-                borderRadius: "24px",
-                border: "2.5px solid #1C2430",
-                boxShadow: "5px 5px 0px #1C2430",
-                padding: "28px",
-                display: "grid",
-                gap: "20px",
-              }}
-            >
-              <div>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "#FFE500", border: "1.5px solid #1C2430", padding: "4px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: 800, marginBottom: "8px" }}>
-                  <Sparkles style={{ width: "13px", height: "13px" }} />
-                  Generator Formula 6 Tahap
-                </div>
-                <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
-                  Racik Prompt Video Studio
-                </h2>
-                <p style={{ fontSize: "14px", color: "#555F6D" }}>
-                  Pilih parameter ide, gaya gerak, dan rasio untuk menghasilkan syntax prompt resmi DentsWeb Motion.
-                </p>
-              </div>
+        {activeTab === "racik" && (() => {
+          const racikRequiredFields = [
+            Boolean(racikTopic.trim()),
+            Boolean(racikRatio),
+            Boolean(racikDuration),
+            Boolean(racikStyle),
+            Boolean(racikTone),
+          ];
+          const filledCount = racikRequiredFields.filter(Boolean).length;
+          const totalRequired = racikRequiredFields.length;
+          const completenessPct = Math.round((filledCount / totalRequired) * 100);
 
-              {/* 1. TOPIK */}
-              <div>
-                <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
-                  1. Topik / Subjek Video
-                </label>
-                <input
-                  type="text"
-                  value={racikTopic}
-                  onChange={(e) => setRacikTopic(e.target.value)}
+          return (
+            <div style={{ display: "grid", gap: "28px" }}>
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* BUILDER CONTROLS */}
+                <div
+                  className="lg:col-span-7"
                   style={{
-                    width: "100%",
-                    height: "44px",
-                    padding: "0 14px",
-                    borderRadius: "12px",
-                    border: "2px solid #1C2430",
-                    background: "#FFFFFF",
-                    fontSize: "14px",
-                    outline: "none",
+                    background: "var(--surface, #EBE6DC)",
+                    borderRadius: "24px",
+                    border: "2.5px solid #1C2430",
+                    boxShadow: "5px 5px 0px #1C2430",
+                    padding: "28px",
+                    display: "grid",
+                    gap: "20px",
                   }}
-                />
-              </div>
+                >
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" }}>
+                    <div>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", background: "#FFE500", border: "1.5px solid #1C2430", padding: "4px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: 800, marginBottom: "8px" }}>
+                        <Sparkles style={{ width: "13px", height: "13px" }} />
+                        Generator Formula 6 Tahap
+                      </div>
+                      <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                        Racik Prompt Video Studio
+                      </h2>
+                      <p style={{ fontSize: "14px", color: "#555F6D" }}>
+                        Pilih parameter ide, gaya gerak, dan rasio untuk menghasilkan syntax prompt resmi DentsWeb Motion.
+                      </p>
+                    </div>
 
-              {/* 2. RASIO & DURASI */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
-                <div>
-                  <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
-                    2. Rasio Video
-                  </label>
-                  <div style={{ display: "flex", gap: "8px" }}>
-                    {(["9:16", "16:9"] as const).map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setRacikRatio(r)}
+                    {/* COMPLETENESS METER */}
+                    <div
+                      style={{
+                        background: "#FFFFFF",
+                        border: "2px solid #1C2430",
+                        boxShadow: "2px 2px 0px #1C2430",
+                        borderRadius: "14px",
+                        padding: "10px 14px",
+                        minWidth: "168px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "11.5px", fontWeight: 800, color: "#1C2430", marginBottom: "5px" }}>
+                        <span>Kelengkapan</span>
+                        <span style={{ fontFamily: "var(--f-mono, monospace)" }}>
+                          {filledCount}/{totalRequired} ({completenessPct}%)
+                        </span>
+                      </div>
+                      <div
                         style={{
-                          flex: 1,
-                          padding: "8px",
-                          borderRadius: "10px",
-                          border: racikRatio === r ? "2px solid #1C2430" : "1.5px solid #6B7280",
-                          background: racikRatio === r ? "#C3F53C" : "#FFFFFF",
-                          fontWeight: 700,
-                          fontSize: "13px",
-                          cursor: "pointer",
+                          width: "100%",
+                          height: "8px",
+                          background: "#FAF8F5",
+                          border: "1.5px solid #1C2430",
+                          borderRadius: "999px",
+                          overflow: "hidden",
                         }}
                       >
-                        {r === "9:16" ? "9:16 (Shorts/Reels)" : "16:9 (Landscape)"}
-                      </button>
-                    ))}
+                        <div
+                          style={{
+                            width: `${completenessPct}%`,
+                            height: "100%",
+                            background: filledCount === totalRequired ? "#22C55E" : "#C3F53C",
+                            transition: "width 0.25s ease",
+                          }}
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
 
-                <div>
-                  <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
-                    3. Target Durasi
-                  </label>
-                  <select
-                    value={racikDuration}
-                    onChange={(e) => setRacikDuration(e.target.value)}
-                    style={{
-                      width: "100%",
-                      height: "40px",
-                      borderRadius: "10px",
-                      border: "2px solid #1C2430",
-                      background: "#FFFFFF",
-                      padding: "0 10px",
-                      fontWeight: 700,
-                      fontSize: "13.5px",
-                    }}
-                  >
-                    <option value="15s">15 Detik (Micro Explainer)</option>
-                    <option value="30s">30 Detik (SaaS Promo)</option>
-                    <option value="60s">60 Detik (Deep Dive)</option>
-                    <option value="90s">90 Detik (Full Narrative)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* 4. GAYA VISUAL */}
-              <div>
-                <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
-                  4. Gaya Visual Gerak
-                </label>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                  {[
-                    "3D Isometric Clean",
-                    "Clay Stopmotion Tactile",
-                    "Vox Dark Explainer",
-                    "Kurzgesagt Vector Story",
-                    "Retro VHS 1995 Glitch",
-                    "SaaS Clean Minimalist",
-                  ].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setRacikStyle(st)}
+                  {/* 1. TOPIK */}
+                  <div>
+                    <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
+                      1. Topik / Subjek Video
+                    </label>
+                    <input
+                      type="text"
+                      value={racikTopic}
+                      onChange={(e) => setRacikTopic(e.target.value)}
+                      placeholder="Contoh: cara kerja teknologi AI untuk pemula"
                       style={{
-                        padding: "6px 12px",
-                        borderRadius: "8px",
-                        border: racikStyle === st ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
-                        background: racikStyle === st ? "#5CE1E6" : "#FFFFFF",
-                        fontWeight: 700,
-                        fontSize: "12.5px",
-                        cursor: "pointer",
+                        width: "100%",
+                        height: "44px",
+                        padding: "0 14px",
+                        borderRadius: "12px",
+                        border: "2px solid #1C2430",
+                        background: "#FFFFFF",
+                        fontSize: "14px",
+                        outline: "none",
                       }}
-                    >
-                      {st}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* 5. NADA & TONE */}
-              <div>
-                <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
-                  5. Tone & Nada Penyampaian
-                </label>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-                  {["Edukasi Elegan", "Sinematik & Dramatis", "Cepat & Enerjik (Hype)", "Santai & Bersahabat"].map((tn) => (
-                    <button
-                      key={tn}
-                      type="button"
-                      onClick={() => setRacikTone(tn)}
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: "8px",
-                        border: racikTone === tn ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
-                        background: racikTone === tn ? "#FFE500" : "#FFFFFF",
-                        fontWeight: 700,
-                        fontSize: "12.5px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {tn}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* LIVE SYNTAX PREVIEW OUTPUT */}
-            <div
-              style={{
-                background: "#1C2430",
-                color: "#FFFFFF",
-                borderRadius: "24px",
-                border: "2.5px solid #1C2430",
-                boxShadow: "5px 5px 0px rgba(28,36,48,0.2)",
-                padding: "28px",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "space-between",
-              }}
-            >
-              <div>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <Code2 style={{ width: "18px", height: "18px", color: "#C3F53C" }} />
-                    <span style={{ fontWeight: 800, fontSize: "14px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-                      Live Syntax Prompt Output
-                    </span>
+                    />
                   </div>
-                  <span style={{ fontSize: "12px", color: "#C3F53C", fontFamily: "monospace" }}>Remotion v2.3.0 Ready</span>
-                </div>
 
-                <div
-                  style={{
-                    background: "#0F141C",
-                    borderRadius: "14px",
-                    border: "1.5px solid rgba(255,255,255,0.1)",
-                    padding: "16px",
-                    fontFamily: "monospace",
-                    fontSize: "13.5px",
-                    lineHeight: 1.6,
-                    color: "#E2E8F0",
-                    whiteSpace: "pre-wrap",
-                    minHeight: "240px",
-                  }}
-                >
-                  {generatedRacikPrompt}
-                </div>
-              </div>
-
-              <div style={{ marginTop: "24px", display: "grid", gap: "10px" }}>
-                <button
-                  type="button"
-                  onClick={() => handleCopyPrompt(generatedRacikPrompt, "Prompt Racikan")}
-                  style={{
-                    width: "100%",
-                    height: "48px",
-                    borderRadius: "12px",
-                    background: "#C3F53C",
-                    color: "#1C2430",
-                    border: "2px solid #1C2430",
-                    boxShadow: "3px 3px 0px #1C2430",
-                    fontWeight: 800,
-                    fontSize: "14px",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: "8px",
-                  }}
-                >
-                  <Copy style={{ width: "16px", height: "16px" }} />
-                  <span>Salin Syntax Prompt ke Clipboard</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ========================================================= */}
-        {/* TAB 4: 56 PROMPTS VAULT                                   */}
-        {/* ========================================================= */}
-        {activeTab === "prompts" && (
-          <div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
-              <div>
-                <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
-                  Vault 56 Prompt Siap Pakai
-                </h2>
-                <p style={{ fontSize: "14px", color: "#555F6D" }}>
-                  Koleksi formula prompt produksi dari briefing, naskah suara, animasi gerak, hingga revisi.
-                </p>
-              </div>
-
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                {["Semua", "Brief", "Naskah", "Suara", "Animasi", "Revisi", "Render"].map((stg) => (
-                  <button
-                    key={stg}
-                    type="button"
-                    onClick={() => setPromptFilter(stg)}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: "8px",
-                      border: promptFilter === stg ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
-                      background: promptFilter === stg ? "#C3F53C" : "#FFFFFF",
-                      fontWeight: 700,
-                      fontSize: "12.5px",
-                      cursor: "pointer",
-                    }}
-                  >
-                    {stg}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "16px" }}>
-              {prompts
-                .filter((p) => promptFilter === "Semua" || p.stage === promptFilter)
-                .map((pr) => (
-                  <div
-                    key={pr.id}
-                    style={{
-                      background: "var(--surface, #EBE6DC)",
-                      borderRadius: "18px",
-                      border: "2px solid #1C2430",
-                      boxShadow: "3px 3px 0px #1C2430",
-                      padding: "18px",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                    }}
-                  >
+                  {/* 2. RASIO & DURASI */}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px" }}>
                     <div>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
-                        <span style={{ background: "#FFE500", border: "1.5px solid #1C2430", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800 }}>
-                          Tahap: {pr.stage} #{pr.number}
+                      <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
+                        2. Rasio Video
+                      </label>
+                      <div style={{ display: "flex", gap: "8px" }}>
+                        {(["9:16", "16:9"] as const).map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setRacikRatio(r)}
+                            style={{
+                              flex: 1,
+                              padding: "8px",
+                              borderRadius: "10px",
+                              border: racikRatio === r ? "2px solid #1C2430" : "1.5px solid #6B7280",
+                              background: racikRatio === r ? "#C3F53C" : "#FFFFFF",
+                              fontWeight: 700,
+                              fontSize: "13px",
+                              cursor: "pointer",
+                            }}
+                          >
+                            {r === "9:16" ? "9:16 (Shorts/Reels)" : "16:9 (Landscape)"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
+                        3. Target Durasi
+                      </label>
+                      <select
+                        value={racikDuration}
+                        onChange={(e) => setRacikDuration(e.target.value)}
+                        style={{
+                          width: "100%",
+                          height: "40px",
+                          borderRadius: "10px",
+                          border: "2px solid #1C2430",
+                          background: "#FFFFFF",
+                          padding: "0 10px",
+                          fontWeight: 700,
+                          fontSize: "13.5px",
+                        }}
+                      >
+                        <option value="15s">15 Detik (Micro Explainer)</option>
+                        <option value="30s">30 Detik (SaaS Promo)</option>
+                        <option value="60s">60 Detik (Deep Dive)</option>
+                        <option value="90s">90 Detik (Full Narrative)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* 4. GAYA VISUAL */}
+                  <div>
+                    <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
+                      4. Gaya Visual Gerak
+                    </label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      {[
+                        "3D Isometric Clean",
+                        "Clay Stopmotion Tactile",
+                        "Vox Dark Explainer",
+                        "Kurzgesagt Vector Story",
+                        "Retro VHS 1995 Glitch",
+                        "SaaS Clean Minimalist",
+                      ].map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => setRacikStyle(st)}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: "8px",
+                            border: racikStyle === st ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
+                            background: racikStyle === st ? "#5CE1E6" : "#FFFFFF",
+                            fontWeight: 700,
+                            fontSize: "12.5px",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 5. NADA & TONE */}
+                  <div>
+                    <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
+                      5. Tone &amp; Nada Penyampaian
+                    </label>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                      {["Edukasi Elegan", "Sinematik & Dramatis", "Cepat & Enerjik (Hype)", "Santai & Bersahabat"].map((tn) => (
+                        <button
+                          key={tn}
+                          type="button"
+                          onClick={() => setRacikTone(tn)}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: "8px",
+                            border: racikTone === tn ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
+                            background: racikTone === tn ? "#FFE500" : "#FFFFFF",
+                            fontWeight: 700,
+                            fontSize: "12.5px",
+                            cursor: "pointer",
+                          }}
+                        >
+                          {tn}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 6. JUDUL SIMPAN KE MY LIBRARY */}
+                  <div>
+                    <label style={{ display: "block", fontSize: "13.5px", fontWeight: 700, marginBottom: "6px" }}>
+                      6. Nama Simpanan My Library (Opsional)
+                    </label>
+                    <input
+                      type="text"
+                      value={customPromptTitle}
+                      onChange={(e) => setCustomPromptTitle(e.target.value)}
+                      placeholder="Contoh: Reels Edukasi AI 30 Detik"
+                      style={{
+                        width: "100%",
+                        height: "42px",
+                        padding: "0 14px",
+                        borderRadius: "12px",
+                        border: "2px solid #1C2430",
+                        background: "#FFFFFF",
+                        fontSize: "13.5px",
+                        outline: "none",
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* STICKY LIVE SYNTAX PREVIEW OUTPUT */}
+                <div
+                  className="lg:col-span-5 lg:sticky lg:top-20"
+                  style={{
+                    background: "#1C2430",
+                    color: "#FFFFFF",
+                    borderRadius: "24px",
+                    border: "2.5px solid #1C2430",
+                    boxShadow: "5px 5px 0px rgba(28,36,48,0.2)",
+                    padding: "24px",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "18px",
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "14px", gap: "8px", flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <Code2 style={{ width: "18px", height: "18px", color: "#C3F53C" }} />
+                        <span style={{ fontWeight: 800, fontSize: "14px", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                          Live Syntax Prompt Output
                         </span>
-                        <div style={{ display: "flex", gap: "4px" }}>
-                          {pr.tags.map((tg, idx) => (
-                            <span key={idx} style={{ background: "#FFFFFF", border: "1px solid #1C2430", padding: "2px 6px", borderRadius: "4px", fontSize: "10px", fontWeight: 700 }}>
-                              {tg}
+                      </div>
+                      <span style={{ fontSize: "12px", color: "#C3F53C", fontFamily: "monospace" }}>Remotion Ready</span>
+                    </div>
+
+                    <div
+                      style={{
+                        background: "#0F141C",
+                        borderRadius: "14px",
+                        border: "1.5px solid rgba(255,255,255,0.1)",
+                        padding: "16px",
+                        fontFamily: "monospace",
+                        fontSize: "13px",
+                        lineHeight: 1.6,
+                        color: "#E2E8F0",
+                        whiteSpace: "pre-wrap",
+                        minHeight: "220px",
+                      }}
+                    >
+                      {generatedRacikPrompt}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gap: "10px" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyPrompt(generatedRacikPrompt, "Prompt Racikan")}
+                      style={{
+                        width: "100%",
+                        height: "46px",
+                        borderRadius: "12px",
+                        background: "#C3F53C",
+                        color: "#1C2430",
+                        border: "2px solid #1C2430",
+                        boxShadow: "3px 3px 0px #0F141C",
+                        fontWeight: 800,
+                        fontSize: "14px",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                      }}
+                    >
+                      <Copy style={{ width: "16px", height: "16px" }} />
+                      <span>Salin Syntax Prompt ke Clipboard</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={savingCustomPrompt}
+                      onClick={() => void handleSaveCustomPrompt()}
+                      style={{
+                        width: "100%",
+                        height: "44px",
+                        borderRadius: "12px",
+                        background: "#FFFFFF",
+                        color: "#1C2430",
+                        border: "2px solid #1C2430",
+                        fontWeight: 800,
+                        fontSize: "13.5px",
+                        cursor: savingCustomPrompt ? "not-allowed" : "pointer",
+                        opacity: savingCustomPrompt ? 0.7 : 1,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                      }}
+                    >
+                      <BookmarkPlus style={{ width: "16px", height: "16px" }} />
+                      <span>{savingCustomPrompt ? "Menyimpan..." : "Simpan ke My Library"}</span>
+                    </button>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                      <button
+                        type="button"
+                        onClick={() => handleExportRacikPrompt("txt")}
+                        style={{
+                          height: "40px",
+                          borderRadius: "10px",
+                          background: "#283344",
+                          color: "#FFFFFF",
+                          border: "1.5px solid rgba(255,255,255,0.2)",
+                          fontWeight: 700,
+                          fontSize: "12.5px",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "6px",
+                        }}
+                      >
+                        <FileDown style={{ width: "14px", height: "14px", color: "#C3F53C" }} />
+                        <span>Export .txt</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportRacikPrompt("md")}
+                        style={{
+                          height: "40px",
+                          borderRadius: "10px",
+                          background: "#283344",
+                          color: "#FFFFFF",
+                          border: "1.5px solid rgba(255,255,255,0.2)",
+                          fontWeight: 700,
+                          fontSize: "12.5px",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "6px",
+                        }}
+                      >
+                        <FileDown style={{ width: "14px", height: "14px", color: "#5CE1E6" }} />
+                        <span>Export .md</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* MY LIBRARY SECTION */}
+              <div
+                style={{
+                  background: "var(--surface, #EBE6DC)",
+                  borderRadius: "24px",
+                  border: "2.5px solid #1C2430",
+                  boxShadow: "5px 5px 0px #1C2430",
+                  padding: "24px 26px",
+                  display: "grid",
+                  gap: "16px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+                  <div>
+                    <h3 style={{ fontSize: "20px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
+                      My Library ({savedPrompts.length})
+                    </h3>
+                    <p style={{ fontSize: "13.5px", color: "#555F6D", marginTop: "3px" }}>
+                      Kumpulan prompt racikan pribadimu yang tersimpan permanen di cloud akun member.
+                    </p>
+                  </div>
+                </div>
+
+                {savedPrompts.length === 0 ? (
+                  <div
+                    style={{
+                      background: "#FFFFFF",
+                      border: "2px dashed rgba(28,36,48,0.28)",
+                      borderRadius: "16px",
+                      padding: "24px",
+                      textAlign: "center",
+                      fontSize: "13.5px",
+                      fontWeight: 700,
+                      color: "#555F6D",
+                    }}
+                  >
+                    Belum ada prompt tersimpan. Racik prompt di atas lalu klik &ldquo;Simpan ke My Library&rdquo;.
+                  </div>
+                ) : (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: "14px" }}>
+                    {savedPrompts.map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          background: "#FFFFFF",
+                          borderRadius: "16px",
+                          border: "2px solid #1C2430",
+                          boxShadow: "3px 3px 0px #1C2430",
+                          padding: "16px",
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                          gap: "10px",
+                        }}
+                      >
+                        <div style={{ display: "grid", gap: "8px" }}>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                            <span
+                              style={{
+                                background: "#5CE1E6",
+                                color: "#1C2430",
+                                border: "1.5px solid #1C2430",
+                                padding: "2px 8px",
+                                borderRadius: "6px",
+                                fontSize: "11px",
+                                fontWeight: 800,
+                              }}
+                            >
+                              {item.stage}
                             </span>
-                          ))}
+                            <span style={{ fontSize: "11px", fontWeight: 700, color: "#6B7280", fontFamily: "var(--f-mono, monospace)" }}>
+                              {item.createdAt ? item.createdAt.slice(0, 10) : ""}
+                            </span>
+                          </div>
+                          <h4 style={{ fontSize: "15px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
+                            {item.title}
+                          </h4>
+                          <pre
+                            style={{
+                              margin: 0,
+                              background: "#FAF8F5",
+                              border: "1px solid rgba(28,36,48,0.16)",
+                              borderRadius: "10px",
+                              padding: "10px",
+                              fontFamily: "var(--f-mono, monospace)",
+                              fontSize: "11.5px",
+                              lineHeight: 1.45,
+                              color: "#1C2430",
+                              maxHeight: "110px",
+                              overflowY: "auto",
+                              whiteSpace: "pre-wrap",
+                            }}
+                          >
+                            {item.content}
+                          </pre>
+                        </div>
+
+                        <div style={{ display: "flex", gap: "8px" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyPrompt(item.content, item.title)}
+                            style={{
+                              flex: 1,
+                              padding: "8px 10px",
+                              borderRadius: "10px",
+                              background: "#1C2430",
+                              color: "#FFFFFF",
+                              border: "1.5px solid #1C2430",
+                              fontWeight: 700,
+                              fontSize: "12px",
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "6px",
+                            }}
+                          >
+                            <Copy style={{ width: "13px", height: "13px" }} />
+                            <span>Salin</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCustomPrompt(item.id)}
+                            aria-label={`Hapus ${item.title}`}
+                            style={{
+                              padding: "8px 10px",
+                              borderRadius: "10px",
+                              background: "#FEE2E2",
+                              color: "#991B1B",
+                              border: "1.5px solid #1C2430",
+                              fontWeight: 700,
+                              fontSize: "12px",
+                              cursor: "pointer",
+                              display: "inline-flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              gap: "5px",
+                            }}
+                          >
+                            <Trash2 style={{ width: "13px", height: "13px" }} />
+                            <span>Hapus</span>
+                          </button>
                         </div>
                       </div>
-
-                      <h3 style={{ fontSize: "16px", fontWeight: 800, marginBottom: "8px", color: "#1C2430" }}>
-                        {pr.title}
-                      </h3>
-
-                      <div
-                        style={{
-                          background: "var(--well, #DCD6C9)",
-                          padding: "10px",
-                          borderRadius: "10px",
-                          border: "1px solid rgba(28,36,48,0.15)",
-                          fontFamily: "monospace",
-                          fontSize: "12px",
-                          lineHeight: 1.4,
-                          color: "#1C2430",
-                          marginBottom: "14px",
-                          maxHeight: "100px",
-                          overflowY: "auto",
-                        }}
-                      >
-                        {pr.text}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleCopyPrompt(pr.text, pr.title)}
-                      style={{
-                        padding: "8px 12px",
-                        borderRadius: "10px",
-                        background: "#1C2430",
-                        color: "#FFFFFF",
-                        border: "1.5px solid #1C2430",
-                        boxShadow: "2px 2px 0px #1C2430",
-                        fontWeight: 700,
-                        fontSize: "12.5px",
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "6px",
-                      }}
-                    >
-                      <Copy style={{ width: "14px", height: "14px" }} />
-                      <span>Salin Prompt #{pr.number}</span>
-                    </button>
+                    ))}
                   </div>
-                ))}
-            </div>
-          </div>
-        )}
-
-        {/* ========================================================= */}
-        {/* TAB 5: 88 STYLES GALLERY                                  */}
-        {/* ========================================================= */}
-        {activeTab === "styles" && (
-          <div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
-              <div>
-                <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
-                  Laboratorium 88 Resep Gaya Visual
-                </h2>
-                <p style={{ fontSize: "14px", color: "#555F6D" }}>
-                  Eksplorasi preset visual dari 3D isometric, stopmotion, clay, cyberpunk, anime, hingga minimalis.
-                </p>
+                )}
               </div>
+            </div>
+          );
+        })()}
 
-              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                {["Semua", "3D & Isometric", "Traditional & Analog", "Illustration & Anime", "Editorial & Minimal"].map((cat) => (
+        {/* ========================================================= */}
+        {/* TAB 4: 56 PROMPTS VAULT (FAVORITES + INLINE FILL)         */}
+        {/* ========================================================= */}
+        {activeTab === "prompts" && (() => {
+          const filteredPrompts = prompts.filter((p) => {
+            if (showOnlyFavPrompts && !favoritePrompts.includes(p.id)) return false;
+            if (promptFilter !== "Semua" && p.stage !== promptFilter) return false;
+            return true;
+          });
+
+          return (
+            <div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
+                <div>
+                  <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                    Vault 56 Prompt Siap Pakai
+                  </h2>
+                  <p style={{ fontSize: "14px", color: "#555F6D" }}>
+                    Koleksi formula prompt produksi. Isi variabel [placeholder] langsung di kartu sebelum menyalin.
+                  </p>
+                </div>
+
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                   <button
-                    key={cat}
                     type="button"
-                    onClick={() => setStyleFilter(cat)}
+                    onClick={() => setShowOnlyFavPrompts((prev) => !prev)}
                     style={{
                       padding: "6px 12px",
                       borderRadius: "8px",
-                      border: styleFilter === cat ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
-                      background: styleFilter === cat ? "#5CE1E6" : "#FFFFFF",
-                      fontWeight: 700,
+                      border: showOnlyFavPrompts ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.25)",
+                      background: showOnlyFavPrompts ? "#FFE500" : "#FFFFFF",
+                      color: "#1C2430",
+                      fontWeight: 800,
                       fontSize: "12.5px",
                       cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
                     }}
                   >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
-              {styles
-                .filter((s) => styleFilter === "Semua" || s.category.includes(styleFilter) || styleFilter.includes(s.category))
-                .map((st) => (
-                  <div
-                    key={st.id}
-                    style={{
-                      background: "var(--surface, #EBE6DC)",
-                      borderRadius: "18px",
-                      border: "2px solid #1C2430",
-                      boxShadow: "3px 3px 0px #1C2430",
-                      padding: "18px",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "10px" }}>
-                        <span style={{ background: "#C3F53C", border: "1.5px solid #1C2430", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800 }}>
-                          {st.category}
-                        </span>
-                      </div>
-
-                      <h3 style={{ fontSize: "17px", fontWeight: 800, marginBottom: "6px", color: "#1C2430" }}>
-                        {st.name}
-                      </h3>
-                      <p style={{ fontSize: "13px", color: "#555F6D", lineHeight: 1.4, marginBottom: "12px" }}>
-                        {st.useCase}
-                      </p>
-
-                      <div
-                        style={{
-                          background: "var(--well, #DCD6C9)",
-                          padding: "10px",
-                          borderRadius: "10px",
-                          border: "1px solid rgba(28,36,48,0.15)",
-                          fontFamily: "monospace",
-                          fontSize: "12px",
-                          lineHeight: 1.4,
-                          color: "#1C2430",
-                          marginBottom: "14px",
-                          maxHeight: "80px",
-                          overflowY: "auto",
-                        }}
-                      >
-                        {st.prompt}
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleCopyPrompt(st.prompt, st.name)}
+                    <Star
                       style={{
-                        padding: "8px 12px",
-                        borderRadius: "10px",
-                        background: "#1C2430",
-                        color: "#FFFFFF",
-                        border: "1.5px solid #1C2430",
-                        boxShadow: "2px 2px 0px #1C2430",
+                        width: "13px",
+                        height: "13px",
+                        fill: showOnlyFavPrompts ? "#1C2430" : "none",
+                      }}
+                    />
+                    <span>Favoritku ({favoritePrompts.length})</span>
+                  </button>
+                  {["Semua", "Brief", "Naskah", "Suara", "Animasi", "Revisi", "Render"].map((stg) => (
+                    <button
+                      key={stg}
+                      type="button"
+                      onClick={() => setPromptFilter(stg)}
+                      style={{
+                        padding: "6px 12px",
+                        borderRadius: "8px",
+                        border: promptFilter === stg ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
+                        background: promptFilter === stg ? "#C3F53C" : "#FFFFFF",
                         fontWeight: 700,
                         fontSize: "12.5px",
                         cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "6px",
                       }}
                     >
-                      <Copy style={{ width: "14px", height: "14px" }} />
-                      <span>Salin Formula Gaya</span>
+                      {stg}
                     </button>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              </div>
+
+              {filteredPrompts.length === 0 ? (
+                <div
+                  style={{
+                    background: "#FFFFFF",
+                    borderRadius: "18px",
+                    border: "2px solid #1C2430",
+                    padding: "32px",
+                    textAlign: "center",
+                    fontWeight: 700,
+                    color: "#555F6D",
+                  }}
+                >
+                  {showOnlyFavPrompts
+                    ? "Belum ada prompt favorit pada tahap ini. Klik ikon bintang di kartu prompt untuk menyimpannya."
+                    : "Tidak ada prompt pada tahap yang dipilih."}
+                </div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "16px" }}>
+                  {filteredPrompts.map((pr) => {
+                    const isFav = favoritePrompts.includes(pr.id);
+                    const tokens = extractPromptTokens(pr.text);
+                    const inlineVals = promptInlineValues[pr.id] || {};
+                    const interpolatedText = interpolatePromptText(pr.text, inlineVals);
+
+                    return (
+                      <div
+                        key={pr.id}
+                        style={{
+                          background: "var(--surface, #EBE6DC)",
+                          borderRadius: "18px",
+                          border: "2px solid #1C2430",
+                          boxShadow: "3px 3px 0px #1C2430",
+                          padding: "18px",
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "10px" }}>
+                            <span style={{ background: "#FFE500", border: "1.5px solid #1C2430", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800 }}>
+                              Tahap: {pr.stage} #{pr.number}
+                            </span>
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                              {pr.tags.map((tg, idx) => (
+                                <span key={idx} style={{ background: "#FFFFFF", border: "1px solid #1C2430", padding: "2px 6px", borderRadius: "4px", fontSize: "10px", fontWeight: 700 }}>
+                                  {tg}
+                                </span>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleFavoritePrompt(pr.id)}
+                                title={isFav ? "Hapus dari Favorit" : "Simpan ke Favorit"}
+                                aria-label={isFav ? "Hapus dari Favorit" : "Simpan ke Favorit"}
+                                style={{
+                                  width: "28px",
+                                  height: "28px",
+                                  borderRadius: "8px",
+                                  border: "1.5px solid #1C2430",
+                                  background: isFav ? "#FFE500" : "#FFFFFF",
+                                  color: "#1C2430",
+                                  display: "grid",
+                                  placeItems: "center",
+                                  cursor: "pointer",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <Star
+                                  style={{
+                                    width: "14px",
+                                    height: "14px",
+                                    fill: isFav ? "#1C2430" : "none",
+                                  }}
+                                />
+                              </button>
+                            </div>
+                          </div>
+
+                          <h3 style={{ fontSize: "16px", fontWeight: 800, marginBottom: "8px", color: "#1C2430" }}>
+                            {pr.title}
+                          </h3>
+
+                          {/* INLINE FILL-IN-THE-BLANK INPUTS */}
+                          {tokens.length > 0 && (
+                            <div
+                              style={{
+                                background: "#FFFFFF",
+                                border: "1.5px solid #1C2430",
+                                borderRadius: "10px",
+                                padding: "10px",
+                                marginBottom: "10px",
+                                display: "grid",
+                                gap: "8px",
+                              }}
+                            >
+                              <div style={{ fontSize: "10.5px", fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em", color: "#555F6D" }}>
+                                Isi Variabel Instan ({tokens.length})
+                              </div>
+                              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "6px" }}>
+                                {tokens.map((token) => (
+                                  <input
+                                    key={token}
+                                    type="text"
+                                    value={inlineVals[token] || ""}
+                                    onChange={(e) =>
+                                      setPromptInlineValues((prev) => ({
+                                        ...prev,
+                                        [pr.id]: {
+                                          ...(prev[pr.id] || {}),
+                                          [token]: e.target.value,
+                                        },
+                                      }))
+                                    }
+                                    placeholder={token}
+                                    aria-label={`Isi variabel ${token}`}
+                                    style={{
+                                      width: "100%",
+                                      padding: "6px 8px",
+                                      borderRadius: "7px",
+                                      border: "1.5px solid rgba(28,36,48,0.3)",
+                                      background: "#FAF8F5",
+                                      fontSize: "12px",
+                                      fontWeight: 700,
+                                      color: "#1C2430",
+                                      outline: "none",
+                                    }}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div
+                            style={{
+                              background: "var(--well, #DCD6C9)",
+                              padding: "10px",
+                              borderRadius: "10px",
+                              border: "1px solid rgba(28,36,48,0.15)",
+                              fontFamily: "monospace",
+                              fontSize: "12px",
+                              lineHeight: 1.45,
+                              color: "#1C2430",
+                              maxHeight: "120px",
+                              overflowY: "auto",
+                              whiteSpace: "pre-wrap",
+                            }}
+                          >
+                            {interpolatedText}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPrompt(interpolatedText, pr.title)}
+                          style={{
+                            padding: "8px 12px",
+                            borderRadius: "10px",
+                            background: "#1C2430",
+                            color: "#FFFFFF",
+                            border: "1.5px solid #1C2430",
+                            boxShadow: "2px 2px 0px #1C2430",
+                            fontWeight: 700,
+                            fontSize: "12.5px",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "6px",
+                          }}
+                        >
+                          <Copy style={{ width: "14px", height: "14px" }} />
+                          <span>Salin Prompt #{pr.number}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
+
+        {/* ========================================================= */}
+        {/* TAB 5: 88 STYLES GALLERY (FAVORITES + WRAPPED FILTERS)    */}
+        {/* ========================================================= */}
+        {activeTab === "styles" && (() => {
+          const styleCategories = Array.from(
+            new Set(["Semua", ...styles.map((s) => s.category).filter(Boolean)])
+          );
+          const filteredStyles = styles.filter((s) => {
+            if (showOnlyFavStyles && !favoriteStyles.includes(s.id)) return false;
+            if (styleFilter !== "Semua" && s.category !== styleFilter && !s.category.includes(styleFilter)) return false;
+            return true;
+          });
+
+          return (
+            <div>
+              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
+                <div>
+                  <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                    Laboratorium {styles.length} Resep Gaya Visual
+                  </h2>
+                  <p style={{ fontSize: "14px", color: "#555F6D" }}>
+                    Eksplorasi preset visual dari 3D isometric, stopmotion, clay, cyberpunk, anime, hingga minimalis.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowOnlyFavStyles((prev) => !prev)}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "8px",
+                      border: showOnlyFavStyles ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.25)",
+                      background: showOnlyFavStyles ? "#FFE500" : "#FFFFFF",
+                      color: "#1C2430",
+                      fontWeight: 800,
+                      fontSize: "12.5px",
+                      cursor: "pointer",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                    }}
+                  >
+                    <Star
+                      style={{
+                        width: "13px",
+                        height: "13px",
+                        fill: showOnlyFavStyles ? "#1C2430" : "none",
+                      }}
+                    />
+                    <span>Favoritku ({favoriteStyles.length})</span>
+                  </button>
+                  {styleCategories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setStyleFilter(cat)}
+                      style={{
+                        padding: "6px 12px",
+                        borderRadius: "8px",
+                        border: styleFilter === cat ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
+                        background: styleFilter === cat ? "#5CE1E6" : "#FFFFFF",
+                        fontWeight: 700,
+                        fontSize: "12.5px",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {filteredStyles.length === 0 ? (
+                <div
+                  style={{
+                    background: "#FFFFFF",
+                    borderRadius: "18px",
+                    border: "2px solid #1C2430",
+                    padding: "32px",
+                    textAlign: "center",
+                    fontWeight: 700,
+                    color: "#555F6D",
+                  }}
+                >
+                  {showOnlyFavStyles
+                    ? "Belum ada gaya visual favorit di kategori ini. Klik ikon bintang untuk menandai gaya favoritmu."
+                    : "Tidak ada gaya visual yang cocok."}
+                </div>
+              ) : (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+                  {filteredStyles.map((st) => {
+                    const isFav = favoriteStyles.includes(st.id);
+                    return (
+                      <div
+                        key={st.id}
+                        style={{
+                          background: "var(--surface, #EBE6DC)",
+                          borderRadius: "18px",
+                          border: "2px solid #1C2430",
+                          boxShadow: "3px 3px 0px #1C2430",
+                          padding: "18px",
+                          display: "flex",
+                          flexDirection: "column",
+                          justifyContent: "space-between",
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "10px" }}>
+                            <span style={{ background: "#C3F53C", border: "1.5px solid #1C2430", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800 }}>
+                              {st.category}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleFavoriteStyle(st.id)}
+                              title={isFav ? "Hapus dari Gaya Favorit" : "Simpan ke Gaya Favorit"}
+                              aria-label={isFav ? "Hapus dari Gaya Favorit" : "Simpan ke Gaya Favorit"}
+                              style={{
+                                width: "28px",
+                                height: "28px",
+                                borderRadius: "8px",
+                                border: "1.5px solid #1C2430",
+                                background: isFav ? "#FFE500" : "#FFFFFF",
+                                color: "#1C2430",
+                                display: "grid",
+                                placeItems: "center",
+                                cursor: "pointer",
+                                flexShrink: 0,
+                              }}
+                            >
+                              <Star
+                                style={{
+                                  width: "14px",
+                                  height: "14px",
+                                  fill: isFav ? "#1C2430" : "none",
+                                }}
+                              />
+                            </button>
+                          </div>
+
+                          <h3 style={{ fontSize: "17px", fontWeight: 800, marginBottom: "6px", color: "#1C2430" }}>
+                            {st.name}
+                          </h3>
+                          <p style={{ fontSize: "13px", color: "#555F6D", lineHeight: 1.4, marginBottom: "12px" }}>
+                            {st.useCase}
+                          </p>
+
+                          <div
+                            style={{
+                              background: "var(--well, #DCD6C9)",
+                              padding: "10px",
+                              borderRadius: "10px",
+                              border: "1px solid rgba(28,36,48,0.15)",
+                              fontFamily: "monospace",
+                              fontSize: "12px",
+                              lineHeight: 1.4,
+                              color: "#1C2430",
+                              marginBottom: "14px",
+                              maxHeight: "80px",
+                              overflowY: "auto",
+                            }}
+                          >
+                            {st.prompt}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopyPrompt(st.prompt, st.name)}
+                          style={{
+                            padding: "8px 12px",
+                            borderRadius: "10px",
+                            background: "#1C2430",
+                            color: "#FFFFFF",
+                            border: "1.5px solid #1C2430",
+                            boxShadow: "2px 2px 0px #1C2430",
+                            fontWeight: 700,
+                            fontSize: "12.5px",
+                            cursor: "pointer",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "6px",
+                          }}
+                        >
+                          <Copy style={{ width: "14px", height: "14px" }} />
+                          <span>Salin Formula Gaya</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* ========================================================= */}
         {/* TAB 6: KAMUS MOTION (29 ISTILAH)                          */}
@@ -1855,17 +2723,51 @@ aturan:
         )}
 
         {/* ========================================================= */}
-        {/* TAB 8: CHANGELOG & UPDATE                                 */}
+        {/* TAB 8A: DOWNLOAD SKILL (SINGLE SOURCE OF TRUTH)           */}
+        {/* ========================================================= */}
+        {activeTab === "unduh" && (
+          <MemberDownloadSkillTab
+            updates={updates}
+            onCopyPrompt={handleCopyPrompt}
+            onOpenUpdates={() => setActiveTab("updates")}
+          />
+        )}
+
+        {/* ========================================================= */}
+        {/* TAB 8B: CHANGELOG & UPDATE                                */}
         {/* ========================================================= */}
         {activeTab === "updates" && (
           <div style={{ maxWidth: "800px", margin: "0 auto", display: "grid", gap: "18px" }}>
-            <div style={{ marginBottom: "8px" }}>
-              <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
-                Changelog &amp; Update DentsWeb Motion ({updates.length} Rilis)
-              </h2>
-              <p style={{ fontSize: "14px", color: "#555F6D" }}>
-                Pembaruan fitur studio, skill engine, kurikulum, dan perbaikan performa terbaru.
-              </p>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px", marginBottom: "8px" }}>
+              <div>
+                <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                  Changelog &amp; Update DentsWeb Motion ({updates.length} Rilis)
+                </h2>
+                <p style={{ fontSize: "14px", color: "#555F6D" }}>
+                  Pembaruan fitur studio, skill engine, kurikulum, dan perbaikan performa terbaru.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("unduh")}
+                style={{
+                  background: "#C3F53C",
+                  color: "#1C2430",
+                  border: "2px solid #1C2430",
+                  boxShadow: "2px 2px 0px #1C2430",
+                  padding: "8px 14px",
+                  borderRadius: "10px",
+                  fontWeight: 800,
+                  fontSize: "12.5px",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+              >
+                <Download style={{ width: "14px", height: "14px" }} />
+                <span>Buka Download Skill</span>
+              </button>
             </div>
 
             {updates.map((up) => (
@@ -1879,10 +2781,25 @@ aturan:
                   padding: "22px",
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "8px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginBottom: "8px" }}>
                   <span style={{ background: "#C3F53C", border: "1.5px solid #1C2430", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800 }}>
                     {up.tag}
                   </span>
+                  {up.version && (
+                    <span
+                      style={{
+                        background: "#1C2430",
+                        color: "#C3F53C",
+                        padding: "2px 8px",
+                        borderRadius: "6px",
+                        fontSize: "11px",
+                        fontWeight: 800,
+                        fontFamily: "var(--f-mono, monospace)",
+                      }}
+                    >
+                      {up.version}
+                    </span>
+                  )}
                   <span style={{ fontSize: "13px", fontWeight: 700, color: "#6B7280" }}>
                     {up.date}
                   </span>
@@ -1890,7 +2807,7 @@ aturan:
                 <h3 style={{ fontSize: "18px", fontWeight: 800, marginBottom: "8px", color: "#1C2430" }}>
                   {up.title}
                 </h3>
-                <p style={{ fontSize: "14px", color: "#555F6D", lineHeight: 1.6 }}>
+                <p style={{ fontSize: "14px", color: "#555F6D", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
                   {up.description}
                 </p>
               </div>
@@ -2151,80 +3068,6 @@ aturan:
                     <span>Bergabung sejak:</span>
                     <span style={{ color: "var(--ink, #1C2430)" }}>{profile.joinedDate}</span>
                   </div>
-                </div>
-
-                {/* KARTU SERTIFIKAT KELULUSAN */}
-                <div
-                  style={{
-                    background: "var(--surface, #EBE6DC)",
-                    borderRadius: "20px",
-                    border: "2.5px solid #1C2430",
-                    boxShadow: "4px 4px 0px #1C2430",
-                    padding: "24px",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
-                    <Award style={{ width: "22px", height: "22px", color: "#D97706" }} />
-                    <h3 style={{ fontSize: "16px", fontWeight: 800, color: "var(--ink, #1C2430)" }}>
-                      Sertifikat Kelulusan
-                    </h3>
-                  </div>
-
-                  <p style={{ fontSize: "13px", color: "var(--muted, #555F6D)", lineHeight: 1.5, marginBottom: "14px" }}>
-                    Sertifikat resmi DentsWeb Motion diterbitkan setelah menyelesaikan minimal 20 dari 25 materi kurikulum Remotion.
-                  </p>
-
-                  <div style={{ marginBottom: "16px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", fontWeight: 800, marginBottom: "6px" }}>
-                      <span>Progres Kelulusan</span>
-                      <span>{completedLessons.length} / {totalLessons} ({progressPercent}%)</span>
-                    </div>
-                    <div
-                      style={{
-                        width: "100%",
-                        height: "10px",
-                        background: "var(--well, #FFFFFF)",
-                        border: "1.5px solid #1C2430",
-                        borderRadius: "6px",
-                        overflow: "hidden",
-                      }}
-                    >
-                      <div
-                        style={{
-                          height: "100%",
-                          width: `${progressPercent}%`,
-                          background: progressPercent >= 80 ? "#22C55E" : "#C3F53C",
-                          transition: "width 0.4s ease",
-                        }}
-                      />
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      alert(`Sertifikat Digital atas nama ${profile.name} berhasil disiapkan untuk diunduh!`);
-                    }}
-                    style={{
-                      width: "100%",
-                      background: progressPercent >= 80 ? "#C3F53C" : "var(--well, #FFFFFF)",
-                      color: "#1C2430",
-                      border: "2px solid #1C2430",
-                      boxShadow: "2px 2px 0px #1C2430",
-                      padding: "10px",
-                      borderRadius: "12px",
-                      fontWeight: 800,
-                      fontSize: "13px",
-                      cursor: "pointer",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "8px",
-                    }}
-                  >
-                    <Download style={{ width: "16px", height: "16px" }} />
-                    <span>{progressPercent >= 80 ? "Unduh Sertifikat Kelulusan (PDF)" : "Preview Sertifikat Kelulusan"}</span>
-                  </button>
                 </div>
               </div>
 
@@ -2677,10 +3520,59 @@ aturan:
                 </div>
               </div>
             </div>
+
+            {/* SERTIFIKAT RESMI KELULUSAN (OFFICIAL VERIFIED CREDENTIAL) */}
+            <div style={{ display: "grid", gap: "12px" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <Award style={{ width: "22px", height: "22px", color: "#926315" }} />
+                  <h3 style={{ fontSize: "19px", fontWeight: 800, color: "var(--ink, #1C2430)", margin: 0 }}>
+                    Sertifikat Resmi Kelulusan &amp; Verifikasi Publik
+                  </h3>
+                </div>
+                {certLoading && (
+                  <span style={{ fontSize: "12px", fontWeight: 700, color: "#555F6D" }}>
+                    Memeriksa status sertifikat...
+                  </span>
+                )}
+                {!certLoading && certEligible && !certificate && (
+                  <span
+                    style={{
+                      background: "#C3F53C",
+                      color: "#1C2430",
+                      border: "1.5px solid #1C2430",
+                      borderRadius: "8px",
+                      padding: "3px 10px",
+                      fontSize: "11.5px",
+                      fontWeight: 800,
+                    }}
+                  >
+                    Memenuhi Syarat 100% — Siap Diterbitkan
+                  </span>
+                )}
+              </div>
+
+              <OfficialCertificateCard
+                recipientName={profile.name || userName}
+                memberId={profile.memberId}
+                completedCount={completedLessons.length}
+                totalLessons={totalLessons}
+                certificate={certificate}
+                issuing={issuingCert}
+                onIssueCertificate={handleIssueCertificate}
+              />
+            </div>
           </div>
         )}
       </main>
       </div>
+
+      {/* MOBILE BOTTOM NAVIGATION (md:hidden) */}
+      <MemberMobileBottomNav
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        hasUnreadUpdates={hasUnreadUpdates}
+      />
     </div>
   );
 }

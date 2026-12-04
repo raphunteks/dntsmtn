@@ -101,6 +101,17 @@ const UpdateItemSchema = z.object({
     .trim()
     .min(1, "Deskripsi pembaruan wajib diisi.")
     .max(2000, "Deskripsi maksimal 2000 karakter."),
+  version: z.string().trim().max(32, "Versi maksimal 32 karakter.").optional(),
+  downloadUrl: z
+    .string()
+    .trim()
+    .max(300, "URL unduhan maksimal 300 karakter.")
+    .refine(
+      (v) => !v || (v.startsWith("/") && !v.startsWith("//")) || v.startsWith("https://"),
+      "URL unduhan tidak valid."
+    )
+    .optional(),
+  installPrompt: z.string().trim().max(2000, "Prompt instalasi maksimal 2000 karakter.").optional(),
 });
 
 function upsertIntoList<T extends { id: string }>(

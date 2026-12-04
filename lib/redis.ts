@@ -55,6 +55,9 @@ export const REDIS_KEYS = {
   ONLINE_LEARNERS: "dentsweb:learners:online",
   PASSWORD_RESETS: "dentsweb:password_resets",
   PASSWORD_RESET_TOKEN: (tokenHash: string) => `dentsweb:reset_token:${tokenHash}`,
+  MAGIC_LINK_TOKEN: (tokenHash: string) => `dentsweb:magic_token:${tokenHash}`,
+  CERTIFICATE: (code: string) => `dentsweb:certificate:${code.toUpperCase().trim()}`,
+  CERTIFICATE_BY_EMAIL: (email: string) => `dentsweb:certificate:email:${email.toLowerCase().trim()}`,
   ANALYTICS: "dentsweb:analytics",
 };
 

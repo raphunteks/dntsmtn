@@ -358,3 +358,52 @@ export function renderPasswordChangedEmail(input: {
 
   return { subject, html, text };
 }
+
+// ============================================================================
+// 5. PASSWORDLESS MAGIC LINK LOGIN (15-MIN SINGLE-USE)
+// ============================================================================
+export function renderMagicLinkEmail(params: {
+  name: string;
+  email: string;
+  magicUrl: string;
+  expiresMinutes?: number;
+}): { subject: string; html: string; text: string } {
+  const siteUrl = getSiteUrl();
+  const expiry = params.expiresMinutes ?? 15;
+  const displayName = params.name || params.email;
+  const subject = "Link Masuk Instan ke Studio - DentsWeb Motion";
+
+  const html = renderBaseEmailLayout({
+    preheader: `Klik tautan sekali pakai ini dalam ${expiry} menit untuk langsung masuk ke DentsWeb Motion Studio.`,
+    badgeText: "LOGIN TANPA SANDI",
+    badgeBg: "#C3F53C",
+    badgeColor: "#1C2430",
+    heading: "Link Masuk Instan ke Studio",
+    intro: `Halo ${displayName}, klik tombol di bawah untuk langsung masuk ke Studio Member DentsWeb Motion tanpa perlu memasukkan kata sandi.`,
+    bodyHtml: renderSummaryRows([
+      { label: "Email Akun", value: params.email },
+      { label: "Masa Berlaku Link", value: `${expiry} Menit (Sekali Pakai)` },
+    ]),
+    ctaLabel: "Masuk ke Studio Member Sekarang",
+    ctaUrl: params.magicUrl,
+    secondaryNote:
+      "Peringatan Keamanan: Tautan ini bersifat rahasia dan hanya berlaku sekali pakai. Jika Anda tidak merasa meminta login tanpa sandi, abaikan email ini dan jangan bagikan tautan ini kepada siapa pun.",
+  });
+
+  const text = [
+    `Halo ${displayName},`,
+    "",
+    "Gunakan tautan masuk instan berikut untuk login ke Studio Member DentsWeb Motion tanpa kata sandi:",
+    params.magicUrl,
+    "",
+    `Email Akun    : ${params.email}`,
+    `Masa Berlaku  : ${expiry} menit (hanya dapat digunakan satu kali)`,
+    "",
+    "Jika Anda tidak pernah meminta tautan masuk ini, abaikan saja email ini dan jangan bagikan tautan tersebut kepada siapa pun.",
+    "",
+    "Tim Keamanan DentsWeb Motion",
+    siteUrl,
+  ].join("\n");
+
+  return { subject, html, text };
+}

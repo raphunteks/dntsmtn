@@ -24,6 +24,7 @@ import {
   Check,
   Users,
   Tag,
+  Download,
 } from "lucide-react";
 
 export interface AppSidebarProps {
@@ -37,6 +38,7 @@ export interface AppSidebarProps {
   onLogout?: () => void;
   isCollapsed?: boolean;
   onToggleCollapsed?: () => void;
+  hasUnreadUpdates?: boolean;
 }
 
 export interface NavItem {
@@ -73,6 +75,7 @@ export function AppSidebar({
   onLogout,
   isCollapsed: controlledCollapsed,
   onToggleCollapsed,
+  hasUnreadUpdates = false,
 }: AppSidebarProps) {
   const [internalCollapsed, setInternalCollapsed] = useState(false);
   const isCollapsed = controlledCollapsed !== undefined ? controlledCollapsed : internalCollapsed;
@@ -156,7 +159,13 @@ export function AppSidebar({
       title: "ENGINE & AKUN",
       key: "engine",
       items: [
-        { id: "updates", label: "Changelog & Update", icon: History },
+        { id: "unduh", label: "Download Skill", icon: Download },
+        {
+          id: "updates",
+          label: "Changelog & Update",
+          icon: History,
+          badge: hasUnreadUpdates ? "BARU" : undefined,
+        },
         { id: "akun", label: "Akun Saya", icon: User },
       ],
     },
@@ -214,6 +223,11 @@ export function AppSidebar({
 
   return (
     <aside
+      className={
+        role === "member"
+          ? "hidden md:flex flex-col justify-between"
+          : "flex flex-col justify-between"
+      }
       style={{
         width: isCollapsed ? "72px" : "268px",
         height: "100vh",
@@ -223,9 +237,6 @@ export function AppSidebar({
         zIndex: 50,
         background: "var(--surface, #FAF8F5)",
         borderRight: "1.5px solid var(--hair, rgba(28, 36, 48, 0.12))",
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "space-between",
         transition: "width 0.22s cubic-bezier(0.16, 1, 0.3, 1)",
         fontFamily: "var(--f-body, system-ui, sans-serif)",
         userSelect: "none",
@@ -464,6 +475,24 @@ export function AppSidebar({
                           >
                             {item.label}
                           </span>
+                          {item.badge && (
+                            <span
+                              style={{
+                                background: "#C3F53C",
+                                color: "#1C2430",
+                                border: "1.5px solid #1C2430",
+                                borderRadius: "999px",
+                                padding: "1px 7px",
+                                fontSize: "10px",
+                                fontWeight: 900,
+                                letterSpacing: "0.04em",
+                                lineHeight: 1.4,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
                         </button>
                       );
                     })}

@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { redis, REDIS_KEYS, getSumopodConfig, isRedisConfigured } from "./redis";
 import { isAdminEmail, requireAuth, type SessionPayload } from "./auth";
 import {
+  lmsModules,
   lmsUpdates,
   type ModuleItem,
   type StyleItem,
@@ -13,6 +14,26 @@ import {
   type EffectItem,
   type UpdateItem,
 } from "@/data/lms-data";
+
+export interface SavedPromptItem {
+  id: string;
+  title: string;
+  stage: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface CertificateRecord {
+  code: string;
+  email: string;
+  recipientName: string;
+  courseTitle: string;
+  totalLessons: number;
+  completedLessons: number;
+  issuedAt: string;
+  memberId: string;
+  status: "valid" | "revoked";
+}
 
 export interface MemberProgress {
   email: string;
@@ -23,6 +44,11 @@ export interface MemberProgress {
   copiedPromptsCount: number;
   lastLessonId: string;
   activityDays: { day: string; active: boolean; count: number }[];
+  favoritePrompts?: string[];
+  favoriteStyles?: string[];
+  savedPrompts?: SavedPromptItem[];
+  activityLog?: Record<string, number>;
+  lastSeenUpdateId?: string;
 }
 
 export interface MemberDevice {
@@ -131,6 +157,9 @@ interface LmsStoreData {
   onlineLearners?: OnlineLearner[];
   passwordResets?: PasswordResetRequest[];
   resetTokens?: Record<string, { email: string; expiresAt: number }>;
+  certificates?: Record<string, CertificateRecord>;
+  certificatesByEmail?: Record<string, string>;
+  magicTokens?: Record<string, { email: string; expiresAt: number }>;
 }
 
 const LOCAL_STORE_FILE = path.join(process.cwd(), "data", "lms-store.json");
@@ -379,6 +408,82 @@ export async function saveUpdates(items: UpdateItem[]): Promise<boolean> {
 // ============================================================================
 // 6. MEMBER PROGRESS
 // ============================================================================
+const ID_SHORT_DAY_LABELS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"] as const;
+
+function toUtcDateKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+export function buildLast7ActivityDays(
+  activityLog: Record<string, number> = {}
+): { day: string; active: boolean; count: number }[] {
+  const now = new Date();
+  const days: { day: string; active: boolean; count: number }[] = [];
+
+  for (let offset = 6; offset >= 0; offset--) {
+    const d = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - offset)
+    );
+    const dateKey = toUtcDateKey(d);
+    const rawCount = activityLog[dateKey];
+    const count =
+      typeof rawCount === "number" && Number.isFinite(rawCount) && rawCount > 0
+        ? Math.floor(rawCount)
+        : 0;
+    days.push({
+      day: ID_SHORT_DAY_LABELS[d.getUTCDay()],
+      active: count > 0,
+      count,
+    });
+  }
+
+  return days;
+}
+
+function pruneOldActivityLog(activityLog: Record<string, number>): Record<string, number> {
+  const now = new Date();
+  const cutoffDate = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 60)
+  );
+  const cutoffKey = toUtcDateKey(cutoffDate);
+  const pruned: Record<string, number> = {};
+
+  for (const [dateKey, count] of Object.entries(activityLog)) {
+    if (
+      /^\d{4}-\d{2}-\d{2}$/.test(dateKey) &&
+      dateKey >= cutoffKey &&
+      typeof count === "number" &&
+      Number.isFinite(count) &&
+      count > 0
+    ) {
+      pruned[dateKey] = Math.floor(count);
+    }
+  }
+
+  return pruned;
+}
+
+function normalizeMemberProgress(
+  raw: MemberProgress,
+  resolvedRole: "superadmin" | "member"
+): MemberProgress {
+  const activityLog: Record<string, number> =
+    raw.activityLog && typeof raw.activityLog === "object" ? { ...raw.activityLog } : {};
+
+  return {
+    ...raw,
+    role: resolvedRole,
+    completedLessons: Array.isArray(raw.completedLessons) ? raw.completedLessons : [],
+    checkedTasks: Array.isArray(raw.checkedTasks) ? raw.checkedTasks : [],
+    copiedPromptsCount: typeof raw.copiedPromptsCount === "number" ? raw.copiedPromptsCount : 0,
+    favoritePrompts: Array.isArray(raw.favoritePrompts) ? raw.favoritePrompts : [],
+    favoriteStyles: Array.isArray(raw.favoriteStyles) ? raw.favoriteStyles : [],
+    savedPrompts: Array.isArray(raw.savedPrompts) ? raw.savedPrompts : [],
+    activityLog,
+    activityDays: buildLast7ActivityDays(activityLog),
+  };
+}
+
 export async function getMemberProgress(email: string): Promise<MemberProgress> {
   const cleanEmail = email.toLowerCase().trim();
   const resolvedRole: "superadmin" | "member" = isAdminEmail(cleanEmail) ? "superadmin" : "member";
@@ -386,7 +491,7 @@ export async function getMemberProgress(email: string): Promise<MemberProgress> 
   try {
     const remote = await redis.get<MemberProgress>(REDIS_KEYS.MEMBER_PROGRESS(cleanEmail));
     if (remote && remote.email) {
-      return { ...remote, role: resolvedRole };
+      return normalizeMemberProgress(remote, resolvedRole);
     }
   } catch (err) {
     console.warn("Upstash Redis getMemberProgress fallback to local:", err instanceof Error ? err.message : err);
@@ -394,7 +499,7 @@ export async function getMemberProgress(email: string): Promise<MemberProgress> 
 
   const local = readLocalStore();
   if (local.members && local.members[cleanEmail]) {
-    return { ...local.members[cleanEmail], role: resolvedRole };
+    return normalizeMemberProgress(local.members[cleanEmail], resolvedRole);
   }
 
   const user = await findUserByEmail(cleanEmail);
@@ -406,15 +511,11 @@ export async function getMemberProgress(email: string): Promise<MemberProgress> 
     checkedTasks: [],
     copiedPromptsCount: 0,
     lastLessonId: "0-0",
-    activityDays: [
-      { day: "Sen", active: false, count: 0 },
-      { day: "Sel", active: false, count: 0 },
-      { day: "Rab", active: false, count: 0 },
-      { day: "Kam", active: false, count: 0 },
-      { day: "Jum", active: false, count: 0 },
-      { day: "Sab", active: false, count: 0 },
-      { day: "Min", active: false, count: 0 },
-    ],
+    favoritePrompts: [],
+    favoriteStyles: [],
+    savedPrompts: [],
+    activityLog: {},
+    activityDays: buildLast7ActivityDays({}),
   };
 
   local.members = local.members || {};
@@ -425,14 +526,32 @@ export async function getMemberProgress(email: string): Promise<MemberProgress> 
 
 export async function updateMemberProgress(
   email: string,
-  updates: Partial<MemberProgress>
+  updates: Partial<MemberProgress>,
+  recordActivity = false
 ): Promise<MemberProgress> {
   const current = await getMemberProgress(email);
+  const nextActivityLog: Record<string, number> = {
+    ...(current.activityLog || {}),
+    ...(updates.activityLog || {}),
+  };
+
+  if (recordActivity) {
+    const todayKey = toUtcDateKey(new Date());
+    nextActivityLog[todayKey] = (nextActivityLog[todayKey] || 0) + 1;
+  }
+
+  const prunedActivityLog = recordActivity ? pruneOldActivityLog(nextActivityLog) : nextActivityLog;
+
   const updated: MemberProgress = {
     ...current,
     ...updates,
     email: current.email,
     role: isAdminEmail(current.email) ? "superadmin" : "member",
+    favoritePrompts: updates.favoritePrompts ?? current.favoritePrompts ?? [],
+    favoriteStyles: updates.favoriteStyles ?? current.favoriteStyles ?? [],
+    savedPrompts: updates.savedPrompts ?? current.savedPrompts ?? [],
+    activityLog: prunedActivityLog,
+    activityDays: buildLast7ActivityDays(prunedActivityLog),
   };
 
   const local = readLocalStore();
@@ -1100,6 +1219,200 @@ export async function consumePasswordResetToken(rawToken: string): Promise<strin
   }
   if (local.resetTokens && local.resetTokens[tokenHash]) {
     delete local.resetTokens[tokenHash];
+    writeLocalStore(local);
+  }
+
+  if (!record || !record.email || record.expiresAt < now) {
+    return null;
+  }
+
+  return record.email.toLowerCase().trim();
+}
+
+// ============================================================================
+// 13. CERTIFICATES (ISSUANCE & PUBLIC VERIFICATION)
+// ============================================================================
+const CERTIFICATE_CODE_REGEX = /^[A-Z0-9-]{6,40}$/;
+
+export async function getCertificateByCode(code: string): Promise<CertificateRecord | null> {
+  const cleanCode = code.toUpperCase().trim();
+  if (!CERTIFICATE_CODE_REGEX.test(cleanCode)) {
+    return null;
+  }
+
+  try {
+    const remote = await redis.get<CertificateRecord>(REDIS_KEYS.CERTIFICATE(cleanCode));
+    if (remote && remote.code) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getCertificateByCode fallback:", err instanceof Error ? err.message : err);
+  }
+
+  const local = readLocalStore();
+  return local.certificates?.[cleanCode] || null;
+}
+
+export async function getCertificateByEmail(email: string): Promise<CertificateRecord | null> {
+  const cleanEmail = email.toLowerCase().trim();
+  if (!cleanEmail) return null;
+
+  try {
+    const remoteCode = await redis.get<string>(REDIS_KEYS.CERTIFICATE_BY_EMAIL(cleanEmail));
+    if (typeof remoteCode === "string" && remoteCode.trim()) {
+      const cert = await getCertificateByCode(remoteCode);
+      if (cert) return cert;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getCertificateByEmail fallback:", err instanceof Error ? err.message : err);
+  }
+
+  const local = readLocalStore();
+  const localCode = local.certificatesByEmail?.[cleanEmail];
+  if (localCode) {
+    return getCertificateByCode(localCode);
+  }
+  return null;
+}
+
+async function persistCertificate(certificate: CertificateRecord): Promise<void> {
+  const cleanEmail = certificate.email.toLowerCase().trim();
+  const cleanCode = certificate.code.toUpperCase().trim();
+
+  const local = readLocalStore();
+  local.certificates = local.certificates || {};
+  local.certificatesByEmail = local.certificatesByEmail || {};
+  local.certificates[cleanCode] = certificate;
+  local.certificatesByEmail[cleanEmail] = cleanCode;
+  writeLocalStore(local);
+
+  try {
+    await Promise.all([
+      redis.set(REDIS_KEYS.CERTIFICATE(cleanCode), certificate),
+      redis.set(REDIS_KEYS.CERTIFICATE_BY_EMAIL(cleanEmail), cleanCode),
+    ]);
+  } catch (err) {
+    console.warn("Upstash Redis persistCertificate fallback:", err instanceof Error ? err.message : err);
+  }
+}
+
+export async function issueOrGetCertificate(
+  email: string
+): Promise<
+  | { ok: true; certificate: CertificateRecord; completed: number; total: number }
+  | { ok: false; reason: string; completed: number; total: number }
+> {
+  const cleanEmail = email.toLowerCase().trim();
+  const rawCurriculum = await getCurriculum();
+  const curriculum = rawCurriculum.length > 0 ? rawCurriculum : lmsModules;
+  const allLessonIds = curriculum.flatMap((m) => m.lessons.map((l) => l.id));
+  const allLessonSet = new Set(allLessonIds);
+  const total = allLessonIds.length;
+
+  const progress = await getMemberProgress(cleanEmail);
+  const completed = Array.from(new Set(progress.completedLessons)).filter((id) =>
+    allLessonSet.has(id)
+  ).length;
+
+  if (total === 0 || completed < total) {
+    return {
+      ok: false,
+      reason: `Selesaikan seluruh ${total} materi kelas (saat ini ${completed}/${total}) untuk menerbitkan sertifikat resmi.`,
+      completed,
+      total,
+    };
+  }
+
+  const [profile, user] = await Promise.all([
+    getMemberProfile(cleanEmail),
+    findUserByEmail(cleanEmail),
+  ]);
+  const recipientName = profile.name?.trim() || user?.name?.trim() || cleanEmail.split("@")[0];
+
+  const existing = await getCertificateByEmail(cleanEmail);
+  if (existing && existing.status === "valid") {
+    if (existing.recipientName !== recipientName) {
+      const refreshed: CertificateRecord = {
+        ...existing,
+        recipientName,
+      };
+      await persistCertificate(refreshed);
+      return { ok: true, certificate: refreshed, completed, total };
+    }
+    return { ok: true, certificate: existing, completed, total };
+  }
+
+  const code = `DWM-CERT-${new Date().getFullYear()}-${crypto
+    .randomBytes(4)
+    .toString("hex")
+    .toUpperCase()}`;
+
+  const certificate: CertificateRecord = {
+    code,
+    email: cleanEmail,
+    recipientName,
+    courseTitle: "DentsWeb Motion All-Access: AI Motion Graphics & Visual Storytelling Mastery",
+    totalLessons: total,
+    completedLessons: completed,
+    issuedAt: new Date().toISOString(),
+    memberId: profile.memberId,
+    status: "valid",
+  };
+
+  await persistCertificate(certificate);
+  return { ok: true, certificate, completed, total };
+}
+
+// ============================================================================
+// 14. MAGIC LINK AUTH TOKENS (15-MIN SINGLE-USE)
+// ============================================================================
+const MAGIC_LINK_TTL_SECONDS = 900;
+
+export async function createMagicLinkToken(email: string): Promise<string> {
+  const cleanEmail = email.toLowerCase().trim();
+  const rawToken = crypto.randomBytes(32).toString("hex");
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const expiresAt = Date.now() + MAGIC_LINK_TTL_SECONDS * 1000;
+  const payload = { email: cleanEmail, expiresAt };
+
+  const local = readLocalStore();
+  local.magicTokens = local.magicTokens || {};
+  local.magicTokens[tokenHash] = payload;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.MAGIC_LINK_TOKEN(tokenHash), payload, {
+      ex: MAGIC_LINK_TTL_SECONDS,
+    });
+  } catch (err) {
+    console.warn("Upstash Redis createMagicLinkToken fallback:", err instanceof Error ? err.message : err);
+  }
+
+  return rawToken;
+}
+
+export async function consumeMagicLinkToken(rawToken: string): Promise<string | null> {
+  if (!rawToken || rawToken.trim().length < 32) return null;
+  const tokenHash = crypto.createHash("sha256").update(rawToken.trim()).digest("hex");
+  const now = Date.now();
+
+  let record: { email: string; expiresAt: number } | null = null;
+  try {
+    const remote = await redis.get<{ email: string; expiresAt: number }>(
+      REDIS_KEYS.MAGIC_LINK_TOKEN(tokenHash)
+    );
+    if (remote && remote.email) {
+      record = remote;
+      await redis.del(REDIS_KEYS.MAGIC_LINK_TOKEN(tokenHash));
+    }
+  } catch {}
+
+  const local = readLocalStore();
+  if (!record && local.magicTokens && local.magicTokens[tokenHash]) {
+    record = local.magicTokens[tokenHash];
+  }
+  if (local.magicTokens && local.magicTokens[tokenHash]) {
+    delete local.magicTokens[tokenHash];
     writeLocalStore(local);
   }
 
