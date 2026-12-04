@@ -200,6 +200,7 @@ export function AdminTransactionsCouponsPanel({
   // Payments state
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
   const [loadingPayments, setLoadingPayments] = useState(true);
+  const [deletingOrderId, setDeletingOrderId] = useState<string | null>(null);
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("Semua");
   const [paymentQuery, setPaymentQuery] = useState("");
 
@@ -403,6 +404,38 @@ export function AdminTransactionsCouponsPanel({
       });
     } finally {
       setTogglingCouponId(null);
+    }
+  };
+
+  const handleDeletePayment = async (payment: PaymentRecord) => {
+    if (
+      !window.confirm(
+        `Hapus transaksi "${payment.orderId}" (${payment.customerName || payment.email}) dari database?`
+      )
+    ) {
+      return;
+    }
+    setDeletingOrderId(payment.orderId);
+    try {
+      const res = await fetch(`/api/admin/payments?orderId=${encodeURIComponent(payment.orderId)}`, {
+        method: "DELETE",
+      });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean; message?: string } | null;
+      if (!res.ok || !json?.ok) {
+        throw new Error(json?.message || "Gagal menghapus transaksi.");
+      }
+      setPayments((prev) => prev.filter((item) => item.orderId !== payment.orderId));
+      notifyRef.current({
+        type: "success",
+        text: json.message || `Transaksi ${payment.orderId} berhasil dihapus dari database.`,
+      });
+    } catch (err: unknown) {
+      notifyRef.current({
+        type: "error",
+        text: err instanceof Error ? err.message : "Gagal menghapus transaksi.",
+      });
+    } finally {
+      setDeletingOrderId(null);
     }
   };
 
@@ -725,18 +758,19 @@ export function AdminTransactionsCouponsPanel({
                     <th style={{ padding: "12px 16px", fontWeight: 800 }}>Status</th>
                     <th style={{ padding: "12px 16px", fontWeight: 800 }}>Status Klaim Akun</th>
                     <th style={{ padding: "12px 16px", fontWeight: 800 }}>Tanggal</th>
+                    <th style={{ padding: "12px 16px", fontWeight: 800, textAlign: "right" }}>Aksi</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loadingPayments ? (
                     <tr>
-                      <td colSpan={7} style={{ padding: "28px", textAlign: "center", color: "#555F6D", fontWeight: 700 }}>
+                      <td colSpan={8} style={{ padding: "28px", textAlign: "center", color: "#555F6D", fontWeight: 700 }}>
                         Memuat data transaksi QRIS SumoPod...
                       </td>
                     </tr>
                   ) : filteredPayments.length === 0 ? (
                     <tr>
-                      <td colSpan={7} style={{ padding: "28px", textAlign: "center", color: "#555F6D", fontWeight: 700 }}>
+                      <td colSpan={8} style={{ padding: "28px", textAlign: "center", color: "#555F6D", fontWeight: 700 }}>
                         Tidak ada transaksi yang sesuai filter.
                       </td>
                     </tr>
@@ -862,6 +896,22 @@ export function AdminTransactionsCouponsPanel({
 
                           <td style={{ padding: "14px 16px", fontSize: "12px", color: "#555F6D", whiteSpace: "nowrap" }}>
                             {formatDateTime(p.paidAt || p.createdAt)}
+                          </td>
+
+                          <td style={{ padding: "14px 16px", textAlign: "right", whiteSpace: "nowrap" }}>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeletePayment(p)}
+                              disabled={deletingOrderId === p.orderId}
+                              title={`Hapus transaksi ${p.orderId}`}
+                              style={{
+                                ...DANGER_BTN_STYLE,
+                                opacity: deletingOrderId === p.orderId ? 0.6 : 1,
+                              }}
+                            >
+                              <Trash2 style={{ width: "13px", height: "13px" }} />
+                              {deletingOrderId === p.orderId ? "Menghapus..." : "Hapus"}
+                            </button>
                           </td>
                         </tr>
                       );

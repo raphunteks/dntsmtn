@@ -78,7 +78,6 @@ import {
 } from "@/components/member/MemberCommunityWidgets";
 import type { SavedPromptItem } from "@/lib/storage";
 import type { ModuleItem, LessonItem, PromptItem, StyleItem, KamusItem, EffectItem, UpdateItem } from "@/data/lms-data";
-import { lmsModules, lmsPrompts, lmsStyles, lmsKamus, lmsEffects, lmsUpdates } from "@/data/lms-data";
 
 function extractPromptTokens(text: string): string[] {
   const regex = /\[([^\[\]]{1,40})\]/g;
@@ -128,12 +127,12 @@ export default function MemberLmsPage() {
   const [activeTab, setActiveTab] = useState<string>("beranda");
 
   // Dynamic Data from Upstash Redis / API
-  const [modules, setModules] = useState<ModuleItem[]>(lmsModules);
-  const [prompts, setPrompts] = useState<PromptItem[]>(lmsPrompts);
-  const [styles, setStyles] = useState<StyleItem[]>(lmsStyles);
-  const [kamus, setKamus] = useState<KamusItem[]>(lmsKamus);
-  const [effects, setEffects] = useState<EffectItem[]>(lmsEffects);
-  const [updates, setUpdates] = useState<UpdateItem[]>(lmsUpdates);
+  const [modules, setModules] = useState<ModuleItem[]>([]);
+  const [prompts, setPrompts] = useState<PromptItem[]>([]);
+  const [styles, setStyles] = useState<StyleItem[]>([]);
+  const [kamus, setKamus] = useState<KamusItem[]>([]);
+  const [effects, setEffects] = useState<EffectItem[]>([]);
+  const [updates, setUpdates] = useState<UpdateItem[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
   // User & Progress State
@@ -261,24 +260,12 @@ export default function MemberLmsPage() {
         if (!active) return;
 
         if (lmsJson?.ok && lmsJson.data) {
-          if (lmsJson.data.curriculum && lmsJson.data.curriculum.length > 0) {
-            setModules(lmsJson.data.curriculum);
-          }
-          if (lmsJson.data.styles && lmsJson.data.styles.length > 0) {
-            setStyles(lmsJson.data.styles);
-          }
-          if (lmsJson.data.prompts && lmsJson.data.prompts.length > 0) {
-            setPrompts(lmsJson.data.prompts);
-          }
-          if (lmsJson.data.dictionary && lmsJson.data.dictionary.length > 0) {
-            setKamus(lmsJson.data.dictionary);
-          }
-          if (lmsJson.data.vfx && lmsJson.data.vfx.length > 0) {
-            setEffects(lmsJson.data.vfx);
-          }
-          if (Array.isArray(lmsJson.data.updates)) {
-            setUpdates(lmsJson.data.updates);
-          }
+          setModules(Array.isArray(lmsJson.data.curriculum) ? lmsJson.data.curriculum : []);
+          setStyles(Array.isArray(lmsJson.data.styles) ? lmsJson.data.styles : []);
+          setPrompts(Array.isArray(lmsJson.data.prompts) ? lmsJson.data.prompts : []);
+          setKamus(Array.isArray(lmsJson.data.dictionary) ? lmsJson.data.dictionary : []);
+          setEffects(Array.isArray(lmsJson.data.vfx) ? lmsJson.data.vfx : []);
+          setUpdates(Array.isArray(lmsJson.data.updates) ? lmsJson.data.updates : []);
           if (lmsJson.data.progress) {
             setCompletedLessons(lmsJson.data.progress.completedLessons || []);
             setCheckedTasks(lmsJson.data.progress.checkedTasks || []);
@@ -466,9 +453,9 @@ export default function MemberLmsPage() {
   // Set default initial active lesson
   useEffect(() => {
     if (modules.length > 0 && !activeLesson) {
-      const firstMod = modules[0];
-      if (firstMod.lessons.length > 0) {
-        setActiveLesson(firstMod.lessons[0]);
+      const firstLesson = modules[0]?.lessons?.[0];
+      if (firstLesson) {
+        setActiveLesson(firstLesson);
       }
     }
   }, [modules, activeLesson]);
@@ -771,7 +758,7 @@ export default function MemberLmsPage() {
   };
 
   // Overall Stats
-  const totalLessons = modules.reduce((acc, m) => acc + m.lessons.length, 0);
+  const totalLessons = modules.reduce((acc, m) => acc + (m.lessons?.length ?? 0), 0);
   const progressPercent = totalLessons > 0 ? Math.round((completedLessons.length / totalLessons) * 100) : 0;
 
   // Racik Prompt State

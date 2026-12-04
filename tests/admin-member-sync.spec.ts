@@ -32,6 +32,28 @@ test.describe("10-Tab Superadmin <-> Member LMS Live Sync E2E", () => {
       await page.click(`aside button:has-text("${label}")`);
       await expect(page.locator(`text=${expectedText}`).first()).toBeVisible({ timeout: 8000 });
     }
+
+    // Verify Redis-seeded LMS content is populated (not 0) in Superadmin
+    await page.click('aside button:has-text("Prompts Vault")');
+    await expect(page.locator("text=Prompts Vault (0 Formula)")).toHaveCount(0);
+
+    await page.click('aside button:has-text("88 Styles Lab")');
+    await expect(page.locator("text=Katalog Gaya Visual (0 Gaya)")).toHaveCount(0);
+
+    await page.click('aside button:has-text("Kamus & VFX")');
+    await expect(page.locator("text=Kamus Motion (0)")).toHaveCount(0);
+    await expect(page.locator("text=51 VFX Pustaka (0)")).toHaveCount(0);
+
+    // Verify Superadmin Certificate Preview modal opens cleanly from Registry Sertifikat
+    await page.click('aside button:has-text("Komunitas & Sertifikat")');
+    await page.click('button:has-text("Registry Sertifikat")');
+    await page.click('button:has-text("Preview Desain Sertifikat")');
+    await expect(page.locator("text=CERTIFICATE OF COMPLETION").first()).toBeVisible({ timeout: 8000 });
+    await page.click('button:has-text("Tutup")');
+
+    // Verify Transaksi & Kupon has zero leftover playwright@test.com dummy rows
+    await page.click('aside button:has-text("Transaksi & Kupon")');
+    await expect(page.locator("text=playwright@test.com")).toHaveCount(0);
   });
 
   test("2. Superadmin CRUD on Changelog & Update syncs live to Member /kelas", async ({ page, request }) => {

@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  Eye,
   Heart,
   HelpCircle,
   Pin,
@@ -20,6 +21,10 @@ import {
   Video,
   X,
 } from "lucide-react";
+import {
+  OfficialCertificateCard,
+  type OfficialCertificateData,
+} from "@/components/certificate/OfficialCertificateCard";
 
 interface ShowcaseItem {
   id: string;
@@ -202,6 +207,20 @@ export function AdminCommunityPanel({
   const [manualEmail, setManualEmail] = useState("");
   const [issuingCert, setIssuingCert] = useState(false);
   const [busyCertCode, setBusyCertCode] = useState<string | null>(null);
+  const [certPreviewModal, setCertPreviewModal] = useState<
+    { mode: "sample" } | { mode: "issued"; cert: CertificateItem } | null
+  >(null);
+  const [samplePreviewName, setSamplePreviewName] = useState("Nama Member DentsWeb");
+  const [sampleIssuedAt] = useState(() => new Date().toISOString());
+
+  useEffect(() => {
+    if (!certPreviewModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCertPreviewModal(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [certPreviewModal]);
 
   const [loading, setLoading] = useState(true);
   const notifyRef = useRef(onNotify);
@@ -1193,13 +1212,32 @@ export function AdminCommunityPanel({
       {/* ================================================================= */}
       {subTab === "certificates" && (
         <div style={{ display: "grid", gap: "18px" }}>
-          {/* Quick Manual Issue Form */}
+          {/* Quick Manual Issue Form & Preview Toolbar */}
           <div style={{ ...SURFACE_CARD_STYLE, padding: "20px 22px" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
-              <Award style={{ width: "18px", height: "18px", color: "#1668E8" }} />
-              <h2 style={{ fontSize: "16.5px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
-                Terbitkan Sertifikat Manual
-              </h2>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: "12px",
+                marginBottom: "12px",
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <Award style={{ width: "18px", height: "18px", color: "#1668E8" }} />
+                <h2 style={{ fontSize: "16.5px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
+                  Terbitkan Sertifikat Manual
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCertPreviewModal({ mode: "sample" })}
+                style={COBALT_BTN_STYLE}
+              >
+                <Eye style={{ width: "15px", height: "15px" }} />
+                <span>Preview Desain Sertifikat</span>
+              </button>
             </div>
             <form
               onSubmit={handleIssueManualCert}
@@ -1314,6 +1352,18 @@ export function AdminCommunityPanel({
                           </td>
                           <td style={{ padding: "14px 16px", textAlign: "right" }}>
                             <div style={{ display: "inline-flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                              <button
+                                type="button"
+                                onClick={() => setCertPreviewModal({ mode: "issued", cert })}
+                                style={{
+                                  ...SECONDARY_BTN_STYLE,
+                                  background: "#C3F53C",
+                                  color: "#1C2430",
+                                }}
+                              >
+                                <Eye style={{ width: "12px", height: "12px" }} />
+                                Preview
+                              </button>
                               <a
                                 href={`/verify/${encodeURIComponent(cert.code)}`}
                                 target="_blank"
@@ -1353,6 +1403,233 @@ export function AdminCommunityPanel({
           </div>
         </div>
       )}
+
+      {/* ================================================================= */}
+      {/* MODAL: PREVIEW DESAIN / SERTIFIKAT RESMI                          */}
+      {/* ================================================================= */}
+      {certPreviewModal && (() => {
+        const isSample = certPreviewModal.mode === "sample";
+        const previewCert: OfficialCertificateData = isSample
+          ? {
+              code: "DWM-CERT-SAMPLE",
+              recipientName: samplePreviewName.trim() || "Nama Member DentsWeb",
+              courseTitle:
+                "DentsWeb Motion All-Access: AI Motion Graphics & Visual Storytelling Mastery",
+              totalLessons: 25,
+              completedLessons: 25,
+              issuedAt: sampleIssuedAt,
+              memberId: "DWM-SAMPLE-001",
+              status: "valid",
+            }
+          : {
+              code: certPreviewModal.cert.code,
+              recipientName: certPreviewModal.cert.recipientName,
+              courseTitle:
+                certPreviewModal.cert.courseTitle ||
+                "DentsWeb Motion All-Access: AI Motion Graphics & Visual Storytelling Mastery",
+              totalLessons: certPreviewModal.cert.totalLessons ?? 25,
+              completedLessons:
+                certPreviewModal.cert.completedLessons ?? certPreviewModal.cert.totalLessons ?? 25,
+              issuedAt: certPreviewModal.cert.issuedAt,
+              memberId: certPreviewModal.cert.memberId || certPreviewModal.cert.email,
+              status: certPreviewModal.cert.status,
+            };
+
+        const isRevoked = !isSample && previewCert.status === "revoked";
+
+        return (
+          <div
+            onClick={() => setCertPreviewModal(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(28, 36, 48, 0.72)",
+              zIndex: 9999,
+              display: "grid",
+              placeItems: "center",
+              padding: "16px",
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                maxWidth: "980px",
+                maxHeight: "92vh",
+                overflowY: "auto",
+                background: "#FAF8F5",
+                borderRadius: "24px",
+                border: "3px solid #1C2430",
+                boxShadow: "8px 8px 0px #1C2430",
+                padding: "22px 24px",
+                display: "grid",
+                gap: "16px",
+              }}
+            >
+              {/* MODAL HEADER */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <div style={{ display: "grid", gap: "6px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                        background: isSample ? "#C3F53C" : isRevoked ? "#FEE2E2" : "#DCFCE7",
+                        color: isSample ? "#1C2430" : isRevoked ? "#991B1B" : "#166534",
+                        border: "1.5px solid #1C2430",
+                        borderRadius: "999px",
+                        padding: "3px 10px",
+                        fontSize: "11.5px",
+                        fontWeight: 800,
+                      }}
+                    >
+                      {isSample ? (
+                        <Eye style={{ width: "13px", height: "13px" }} />
+                      ) : isRevoked ? (
+                        <ShieldAlert style={{ width: "13px", height: "13px" }} />
+                      ) : (
+                        <ShieldCheck style={{ width: "13px", height: "13px" }} />
+                      )}
+                      {isSample
+                        ? "Preview Desain Sertifikat Resmi"
+                        : isRevoked
+                        ? `Sertifikat Dicabut · REVOKED (${previewCert.code})`
+                        : `Sertifikat Resmi Terbit · VALID (${previewCert.code})`}
+                    </span>
+                  </div>
+                  <h3 style={{ fontSize: "19px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
+                    {isSample
+                      ? "Inspeksi Live Template Neo-Brutalist + Clay"
+                      : `Pratinjau Sertifikat: ${previewCert.recipientName}`}
+                  </h3>
+                  {!isSample && (
+                    <div
+                      style={{
+                        fontSize: "12.5px",
+                        color: "#555F6D",
+                        fontFamily: "var(--f-mono, monospace)",
+                      }}
+                    >
+                      {certPreviewModal.cert.email} · Diterbitkan {formatDateTime(certPreviewModal.cert.issuedAt)}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setCertPreviewModal(null)}
+                  aria-label="Tutup pratinjau sertifikat"
+                  style={{
+                    ...SECONDARY_BTN_STYLE,
+                    padding: "8px",
+                    background: "#FFFFFF",
+                  }}
+                >
+                  <X style={{ width: "16px", height: "16px" }} />
+                </button>
+              </div>
+
+              {/* SAMPLE NAME INPUT */}
+              {isSample && (
+                <div
+                  style={{
+                    background: "#FFFFFF",
+                    borderRadius: "14px",
+                    border: "2px solid #1C2430",
+                    padding: "12px 14px",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "12px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <label
+                    htmlFor="cert-sample-preview-name"
+                    style={{
+                      fontSize: "12.5px",
+                      fontWeight: 800,
+                      color: "#1C2430",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Nama Sampel Preview
+                  </label>
+                  <input
+                    id="cert-sample-preview-name"
+                    type="text"
+                    value={samplePreviewName}
+                    onChange={(e) => setSamplePreviewName(e.target.value)}
+                    placeholder="Nama Member DentsWeb"
+                    style={{ ...INPUT_STYLE, flex: "1 1 240px", maxWidth: "420px", padding: "8px 12px" }}
+                  />
+                  <span style={{ fontSize: "11.5px", color: "#555F6D", fontWeight: 600 }}>
+                    Ketik nama panjang/pendek untuk menguji tata letak tipografi secara real-time.
+                  </span>
+                </div>
+              )}
+
+              {/* OFFICIAL CERTIFICATE LIVE CARD */}
+              <OfficialCertificateCard
+                recipientName={previewCert.recipientName}
+                memberId={previewCert.memberId}
+                completedCount={previewCert.completedLessons}
+                totalLessons={previewCert.totalLessons}
+                certificate={previewCert}
+                readOnly={true}
+              />
+
+              {/* MODAL FOOTER */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                  paddingTop: "8px",
+                  borderTop: "1.5px dashed rgba(28,36,48,0.22)",
+                }}
+              >
+                <span style={{ fontSize: "12px", color: "#555F6D", fontWeight: 600 }}>
+                  {isSample
+                    ? "Mode pratinjau desain — tidak menerbitkan atau mengubah data di registry."
+                    : "Kredensial terdaftar di registry resmi dan dapat diverifikasi publik."}
+                </span>
+
+                <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  {!isSample && (
+                    <a
+                      href={`/verify/${encodeURIComponent(previewCert.code)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ ...COBALT_BTN_STYLE, textDecoration: "none" }}
+                    >
+                      <ExternalLink style={{ width: "14px", height: "14px" }} />
+                      <span>Buka Halaman Verifikasi (/verify/{previewCert.code})</span>
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setCertPreviewModal(null)}
+                    style={{ ...SECONDARY_BTN_STYLE, background: "#FFFFFF", padding: "8px 16px", fontSize: "13px" }}
+                  >
+                    Tutup
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

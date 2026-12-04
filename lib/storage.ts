@@ -6,6 +6,10 @@ import { redis, REDIS_KEYS, getSumopodConfig, isRedisConfigured } from "./redis"
 import { isAdminEmail, requireAuth, type SessionPayload } from "./auth";
 import {
   lmsModules,
+  lmsStyles,
+  lmsPrompts,
+  lmsKamus,
+  lmsEffects,
   lmsUpdates,
   type ModuleItem,
   type StyleItem,
@@ -254,20 +258,43 @@ export function sanitizeUserAccount(user: UserAccount): PublicUserAccount {
   return safe;
 }
 
+async function getOrSeedCollection<T>(
+  redisKey: string,
+  localField: "curriculum" | "styles" | "prompts" | "dictionary" | "vfx" | "updates",
+  canonicalSeed: T[],
+  label: string
+): Promise<T[]> {
+  let isUninitialized = false;
+  try {
+    const remote = await redis.get<T[]>(redisKey);
+    if (Array.isArray(remote)) {
+      if (remote.length > 0) {
+        return remote;
+      }
+      return [];
+    }
+    if (remote === null || remote === undefined) {
+      isUninitialized = true;
+    }
+  } catch (err) {
+    console.warn(`Upstash Redis ${label} fallback to local:`, err instanceof Error ? err.message : err);
+  }
+
+  const local = readLocalStore();
+  const localItems = local[localField] as T[] | undefined;
+  const seeded = Array.isArray(localItems) && localItems.length > 0 ? localItems : canonicalSeed;
+
+  if (isUninitialized && seeded.length > 0) {
+    await redis.set(redisKey, seeded).catch(() => {});
+  }
+  return seeded;
+}
+
 // ============================================================================
 // 1. CURRICULUM
 // ============================================================================
 export async function getCurriculum(): Promise<ModuleItem[]> {
-  try {
-    const remote = await redis.get<ModuleItem[]>(REDIS_KEYS.CURRICULUM);
-    if (remote && Array.isArray(remote) && remote.length > 0) {
-      return remote;
-    }
-  } catch (err) {
-    console.warn("Upstash Redis getCurriculum fallback to local:", err instanceof Error ? err.message : err);
-  }
-  const local = readLocalStore();
-  return local.curriculum || [];
+  return getOrSeedCollection(REDIS_KEYS.CURRICULUM, "curriculum", lmsModules, "getCurriculum");
 }
 
 export async function saveCurriculum(curriculum: ModuleItem[]): Promise<boolean> {
@@ -306,15 +333,7 @@ export async function updateLessonVideo(lessonId: string, youtubeId: string): Pr
 // 2. STYLES
 // ============================================================================
 export async function getStyles(): Promise<StyleItem[]> {
-  try {
-    const remote = await redis.get<StyleItem[]>(REDIS_KEYS.STYLES);
-    if (remote && Array.isArray(remote) && remote.length > 0) {
-      return remote;
-    }
-  } catch (err) {
-    console.warn("Upstash Redis getStyles fallback to local:", err instanceof Error ? err.message : err);
-  }
-  return readLocalStore().styles || [];
+  return getOrSeedCollection(REDIS_KEYS.STYLES, "styles", lmsStyles, "getStyles");
 }
 
 export async function saveStyles(styles: StyleItem[]): Promise<boolean> {
@@ -334,15 +353,7 @@ export async function saveStyles(styles: StyleItem[]): Promise<boolean> {
 // 3. PROMPTS
 // ============================================================================
 export async function getPrompts(): Promise<PromptItem[]> {
-  try {
-    const remote = await redis.get<PromptItem[]>(REDIS_KEYS.PROMPTS);
-    if (remote && Array.isArray(remote) && remote.length > 0) {
-      return remote;
-    }
-  } catch (err) {
-    console.warn("Upstash Redis getPrompts fallback to local:", err instanceof Error ? err.message : err);
-  }
-  return readLocalStore().prompts || [];
+  return getOrSeedCollection(REDIS_KEYS.PROMPTS, "prompts", lmsPrompts, "getPrompts");
 }
 
 export async function savePrompts(prompts: PromptItem[]): Promise<boolean> {
@@ -362,15 +373,7 @@ export async function savePrompts(prompts: PromptItem[]): Promise<boolean> {
 // 4. DICTIONARY
 // ============================================================================
 export async function getDictionary(): Promise<KamusItem[]> {
-  try {
-    const remote = await redis.get<KamusItem[]>(REDIS_KEYS.DICTIONARY);
-    if (remote && Array.isArray(remote) && remote.length > 0) {
-      return remote;
-    }
-  } catch (err) {
-    console.warn("Upstash Redis getDictionary fallback to local:", err instanceof Error ? err.message : err);
-  }
-  return readLocalStore().dictionary || [];
+  return getOrSeedCollection(REDIS_KEYS.DICTIONARY, "dictionary", lmsKamus, "getDictionary");
 }
 
 export async function saveDictionary(items: KamusItem[]): Promise<boolean> {
@@ -390,15 +393,7 @@ export async function saveDictionary(items: KamusItem[]): Promise<boolean> {
 // 5. VFX
 // ============================================================================
 export async function getVfx(): Promise<EffectItem[]> {
-  try {
-    const remote = await redis.get<EffectItem[]>(REDIS_KEYS.VFX);
-    if (remote && Array.isArray(remote) && remote.length > 0) {
-      return remote;
-    }
-  } catch (err) {
-    console.warn("Upstash Redis getVfx fallback to local:", err instanceof Error ? err.message : err);
-  }
-  return readLocalStore().vfx || [];
+  return getOrSeedCollection(REDIS_KEYS.VFX, "vfx", lmsEffects, "getVfx");
 }
 
 export async function saveVfx(items: EffectItem[]): Promise<boolean> {
@@ -418,19 +413,7 @@ export async function saveVfx(items: EffectItem[]): Promise<boolean> {
 // 5B. LMS UPDATES / CHANGELOG
 // ============================================================================
 export async function getUpdates(): Promise<UpdateItem[]> {
-  try {
-    const remote = await redis.get<UpdateItem[]>(REDIS_KEYS.UPDATES);
-    if (remote && Array.isArray(remote)) {
-      return remote;
-    }
-  } catch (err) {
-    console.warn("Upstash Redis getUpdates fallback to local:", err instanceof Error ? err.message : err);
-  }
-  const local = readLocalStore();
-  if (Array.isArray(local.updates) && local.updates.length > 0) {
-    return local.updates;
-  }
-  return lmsUpdates;
+  return getOrSeedCollection(REDIS_KEYS.UPDATES, "updates", lmsUpdates, "getUpdates");
 }
 
 export async function saveUpdates(items: UpdateItem[]): Promise<boolean> {
@@ -816,18 +799,39 @@ export async function deleteUserByEmail(email: string): Promise<boolean> {
   if (local.members) delete local.members[cleanEmail];
   if (local.profiles) delete local.profiles[cleanEmail];
   if (local.onlineLearners) {
-    local.onlineLearners = local.onlineLearners.filter((l) => l.email !== cleanEmail);
+    local.onlineLearners = local.onlineLearners.filter(
+      (l) => l.email?.toLowerCase() !== cleanEmail && l.id !== `learner-${cleanEmail}`
+    );
   }
   writeLocalStore(local);
 
   try {
+    await redis.set(REDIS_KEYS.USERS, updatedUsers);
+  } catch (err) {
+    console.warn("Upstash Redis deleteUserByEmail users warning:", err instanceof Error ? err.message : err);
+  }
+
+  try {
+    const remoteLearners = await redis.get<OnlineLearner[]>(REDIS_KEYS.ONLINE_LEARNERS);
+    if (Array.isArray(remoteLearners)) {
+      const filteredLearners = remoteLearners.filter(
+        (l) => l.email?.toLowerCase() !== cleanEmail && l.id !== `learner-${cleanEmail}`
+      );
+      if (filteredLearners.length !== remoteLearners.length) {
+        await redis.set(REDIS_KEYS.ONLINE_LEARNERS, filteredLearners);
+      }
+    }
+  } catch (err) {
+    console.warn("Upstash Redis deleteUserByEmail onlineLearners warning:", err instanceof Error ? err.message : err);
+  }
+
+  try {
     await Promise.all([
-      redis.set(REDIS_KEYS.USERS, updatedUsers),
       redis.del(REDIS_KEYS.MEMBER_PROGRESS(cleanEmail)),
       redis.del(REDIS_KEYS.MEMBER_PROFILE(cleanEmail)),
     ]);
   } catch (err) {
-    console.warn("Upstash Redis deleteUserByEmail warning:", err instanceof Error ? err.message : err);
+    console.warn("Upstash Redis deleteUserByEmail member keys warning:", err instanceof Error ? err.message : err);
   }
 
   return true;
@@ -1126,10 +1130,38 @@ export async function getAllPayments(): Promise<PaymentRecord[]> {
   });
 }
 
+export async function deletePayment(orderId: string): Promise<boolean> {
+  const cleanOrderId = orderId.trim();
+  const local = readLocalStore();
+  if (local.payments && Object.prototype.hasOwnProperty.call(local.payments, cleanOrderId)) {
+    delete local.payments[cleanOrderId];
+    writeLocalStore(local);
+  }
+
+  try {
+    await redis.del(REDIS_KEYS.PAYMENTS(cleanOrderId));
+    const existingIndex = await redis.get<string[]>(REDIS_KEYS.PAYMENT_INDEX);
+    if (Array.isArray(existingIndex)) {
+      const nextIndex = existingIndex.filter(
+        (id) => typeof id === "string" && id.trim() !== cleanOrderId
+      );
+      await redis.set(REDIS_KEYS.PAYMENT_INDEX, nextIndex);
+    }
+  } catch (err) {
+    console.warn(
+      "Upstash Redis deletePayment warning:",
+      err instanceof Error ? err.message : err
+    );
+  }
+
+  return true;
+}
+
 // ============================================================================
 // 11. ONLINE LEARNERS (REALTIME PRESENCE — NO HARDCODED MOCK DATA)
 // ============================================================================
 const ONLINE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const SYNTHETIC_TEST_EMAIL_REGEX = /@([^@]+\.)?(example\.com|test\.com|invalid|localhost)$/i;
 
 export async function getOnlineLearners(): Promise<OnlineLearner[]> {
   const cutoff = Date.now() - ONLINE_TTL_MS;
@@ -1153,6 +1185,9 @@ export async function recordOnlineLearner(entry: {
   status?: "active" | "rendering" | "idle";
 }): Promise<void> {
   const cleanEmail = entry.email.toLowerCase().trim();
+  if (!cleanEmail || SYNTHETIC_TEST_EMAIL_REGEX.test(cleanEmail)) {
+    return;
+  }
   const learners = await getOnlineLearners();
   const now = Date.now();
   const existingIdx = learners.findIndex((l) => l.email === cleanEmail || l.id === `learner-${cleanEmail}`);

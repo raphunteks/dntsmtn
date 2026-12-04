@@ -59,6 +59,14 @@ import {
   type AdminAuditLogEntry,
 } from "@/components/admin/TransactionsAndCmsPanels";
 import { AdminCommunityPanel } from "@/components/admin/AdminCommunityPanel";
+import {
+  OfficialCertificateCard,
+  type OfficialCertificateData,
+} from "@/components/certificate/OfficialCertificateCard";
+
+interface AdminCertificateRecord extends OfficialCertificateData {
+  email: string;
+}
 
 interface AdminMemberRow extends UserAccount {
   activeDevicesCount?: number;
@@ -201,6 +209,13 @@ export default function AdminPage() {
     password: "",
   });
 
+  // Member Certificate Preview Modal State
+  const [certPreviewMember, setCertPreviewMember] = useState<AdminMemberRow | null>(null);
+  const [adminCertificates, setAdminCertificates] = useState<AdminCertificateRecord[]>([]);
+  const [loadingCertPreview, setLoadingCertPreview] = useState(false);
+  const [issuingMemberCert, setIssuingMemberCert] = useState(false);
+  const [certPreviewError, setCertPreviewError] = useState<string | null>(null);
+
   // Dynamic Curriculum from Redis / Storage
   const [curriculum, setCurriculum] = useState<ModuleItem[]>([]);
   const [previewVideoId, setPreviewVideoId] = useState<string | null>(null);
@@ -217,6 +232,7 @@ export default function AdminPage() {
         setShowCmdK((prev) => !prev);
       } else if (e.key === "Escape") {
         setShowCmdK(false);
+        setCertPreviewMember(null);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -729,6 +745,74 @@ export default function AdminPage() {
       setMessage({ type: "error", text: errMsg });
     } finally {
       setSendingBroadcast(false);
+    }
+  };
+
+  // Open Member Certificate Preview & sync issued registry
+  const handleOpenMemberCertPreview = async (member: AdminMemberRow) => {
+    setCertPreviewMember(member);
+    setCertPreviewError(null);
+    setLoadingCertPreview(true);
+    try {
+      const res = await fetch("/api/admin/certificates", { cache: "no-store" });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: AdminCertificateRecord[];
+        message?: string;
+      } | null;
+      if (res.ok && json?.ok && Array.isArray(json.data)) {
+        setAdminCertificates(json.data);
+      } else if (json?.message) {
+        setCertPreviewError(json.message);
+      }
+    } catch {
+      setCertPreviewError("Gagal memeriksa status sertifikat dari registry.");
+    } finally {
+      setLoadingCertPreview(false);
+    }
+  };
+
+  // Manual Certificate Issue from Member Preview Modal
+  const handleIssueMemberCertManual = async (member: AdminMemberRow) => {
+    setIssuingMemberCert(true);
+    setCertPreviewError(null);
+    try {
+      const res = await fetch("/api/admin/certificates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "issue_manual",
+          email: member.email.trim().toLowerCase(),
+        }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: AdminCertificateRecord;
+        message?: string;
+      } | null;
+      if (!res.ok || !json?.ok || !json.data) {
+        throw new Error(json?.message || "Gagal menerbitkan sertifikat manual.");
+      }
+      const issued = json.data;
+      setAdminCertificates((prev) => [
+        issued,
+        ...prev.filter(
+          (c) =>
+            c.code !== issued.code &&
+            c.email.toLowerCase() !== issued.email.toLowerCase()
+        ),
+      ]);
+      setMessage({
+        type: "success",
+        text: json.message || `Sertifikat ${issued.code} berhasil diterbitkan untuk ${member.email}.`,
+      });
+      void fetchAdminPaymentsAndHealth();
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : "Gagal menerbitkan sertifikat manual.";
+      setCertPreviewError(errMsg);
+      setMessage({ type: "error", text: errMsg });
+    } finally {
+      setIssuingMemberCert(false);
     }
   };
 
@@ -2353,6 +2437,26 @@ export default function AdminPage() {
                                 <div style={{ display: "inline-flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
                                   <button
                                     type="button"
+                                    onClick={() => void handleOpenMemberCertPreview(m)}
+                                    style={{
+                                      padding: "5px 10px",
+                                      borderRadius: "8px",
+                                      border: "1.5px solid #1C2430",
+                                      background: "#C3F53C",
+                                      color: "#1C2430",
+                                      fontSize: "12px",
+                                      fontWeight: 800,
+                                      cursor: "pointer",
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: "4px",
+                                    }}
+                                  >
+                                    <Award style={{ width: "12px", height: "12px" }} />
+                                    <span>Sertifikat</span>
+                                  </button>
+                                  <button
+                                    type="button"
                                     onClick={() => {
                                       setEditingMember(m);
                                       setEditMemberProfile({ name: m.name || "", phone: m.phone || "" });
@@ -2424,6 +2528,281 @@ export default function AdminPage() {
                   </table>
                 </div>
               </div>
+
+              {/* MEMBER CERTIFICATE PREVIEW MODAL */}
+              {certPreviewMember && (() => {
+                const matchedCert =
+                  adminCertificates.find(
+                    (c) => c.email.toLowerCase() === certPreviewMember.email.toLowerCase()
+                  ) || null;
+                const progressPct = Math.min(
+                  100,
+                  Math.max(0, Math.round(certPreviewMember.progressPercent ?? 0))
+                );
+                const completedCnt = certPreviewMember.completedLessonsCount ?? 0;
+                const totalCnt =
+                  certPreviewMember.totalLessonsCount ?? (totalCurriculumLessons || 25);
+                const cardCert: OfficialCertificateData | null = matchedCert
+                  ? {
+                      code: matchedCert.code,
+                      recipientName: matchedCert.recipientName || certPreviewMember.name,
+                      courseTitle:
+                        matchedCert.courseTitle ||
+                        "DentsWeb Motion All-Access: AI Motion Graphics & Visual Storytelling Mastery",
+                      totalLessons: matchedCert.totalLessons ?? totalCnt,
+                      completedLessons: matchedCert.completedLessons ?? completedCnt,
+                      issuedAt: matchedCert.issuedAt,
+                      memberId: matchedCert.memberId || certPreviewMember.id || certPreviewMember.email,
+                      status: matchedCert.status,
+                    }
+                  : null;
+                const isIssuedRevoked = matchedCert?.status === "revoked";
+
+                return (
+                  <div
+                    style={{
+                      position: "fixed",
+                      inset: 0,
+                      background: "rgba(28, 36, 48, 0.72)",
+                      zIndex: 9999,
+                      display: "grid",
+                      placeItems: "center",
+                      padding: "16px",
+                    }}
+                    onClick={() => setCertPreviewMember(null)}
+                  >
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        background: "#FAF8F5",
+                        borderRadius: "24px",
+                        border: "3px solid #1C2430",
+                        boxShadow: "8px 8px 0px #1C2430",
+                        padding: "22px 24px",
+                        width: "100%",
+                        maxWidth: "980px",
+                        maxHeight: "92vh",
+                        overflowY: "auto",
+                        display: "grid",
+                        gap: "16px",
+                      }}
+                    >
+                      {/* HEADER */}
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "flex-start",
+                          gap: "12px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div style={{ display: "grid", gap: "6px" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                                padding: "4px 11px",
+                                borderRadius: "999px",
+                                border: "1.5px solid #1C2430",
+                                fontSize: "11.5px",
+                                fontWeight: 800,
+                                background: matchedCert
+                                  ? isIssuedRevoked
+                                    ? "#FEE2E2"
+                                    : "#DCFCE7"
+                                  : "#FEF3C7",
+                                color: matchedCert
+                                  ? isIssuedRevoked
+                                    ? "#991B1B"
+                                    : "#166534"
+                                  : "#92400E",
+                              }}
+                            >
+                              {matchedCert ? (
+                                isIssuedRevoked ? (
+                                  <AlertTriangle style={{ width: "13px", height: "13px" }} />
+                                ) : (
+                                  <ShieldCheck style={{ width: "13px", height: "13px" }} />
+                                )
+                              ) : (
+                                <Eye style={{ width: "13px", height: "13px" }} />
+                              )}
+                              {matchedCert
+                                ? isIssuedRevoked
+                                  ? "Sertifikat Resmi Terbit · REVOKED"
+                                  : "Sertifikat Resmi Terbit · VALID"
+                                : `Preview Sertifikat Member · Progres ${progressPct}% (${completedCnt}/${totalCnt} Lesson)`}
+                            </span>
+                            {loadingCertPreview && (
+                              <span
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "5px",
+                                  fontSize: "11.5px",
+                                  fontWeight: 700,
+                                  color: "#555F6D",
+                                }}
+                              >
+                                <RefreshCw style={{ width: "12px", height: "12px" }} className="animate-spin" />
+                                Menyinkronkan registry...
+                              </span>
+                            )}
+                          </div>
+                          <h3 style={{ fontSize: "19px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
+                            {certPreviewMember.name}
+                          </h3>
+                          <div
+                            style={{
+                              fontSize: "12.5px",
+                              color: "#555F6D",
+                              fontFamily: "var(--f-mono, monospace)",
+                            }}
+                          >
+                            {certPreviewMember.email} · ID: {certPreviewMember.id || certPreviewMember.email}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setCertPreviewMember(null)}
+                          aria-label="Tutup modal sertifikat member"
+                          style={{
+                            padding: "8px",
+                            borderRadius: "10px",
+                            border: "1.5px solid #1C2430",
+                            background: "#FFFFFF",
+                            color: "#1C2430",
+                            cursor: "pointer",
+                            display: "inline-flex",
+                            alignItems: "center",
+                          }}
+                        >
+                          <X style={{ width: "16px", height: "16px" }} />
+                        </button>
+                      </div>
+
+                      {certPreviewError && (
+                        <div
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: "10px",
+                            border: "1.5px solid #EF4444",
+                            background: "#FEE2E2",
+                            color: "#991B1B",
+                            fontSize: "12.5px",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {certPreviewError}
+                        </div>
+                      )}
+
+                      {/* LIVE OFFICIAL CERTIFICATE CARD */}
+                      <OfficialCertificateCard
+                        recipientName={cardCert?.recipientName || certPreviewMember.name}
+                        memberId={cardCert?.memberId || certPreviewMember.id || certPreviewMember.email}
+                        completedCount={cardCert?.completedLessons ?? completedCnt}
+                        totalLessons={cardCert?.totalLessons ?? totalCnt}
+                        certificate={cardCert}
+                        readOnly={true}
+                      />
+
+                      {/* FOOTER ACTION BAR */}
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          flexWrap: "wrap",
+                          gap: "10px",
+                          paddingTop: "8px",
+                          borderTop: "1.5px dashed rgba(28,36,48,0.22)",
+                        }}
+                      >
+                        <span style={{ fontSize: "12px", color: "#555F6D", fontWeight: 600 }}>
+                          {matchedCert
+                            ? `Kode sertifikat resmi: ${matchedCert.code}`
+                            : "Member ini belum memiliki sertifikat terbit di registry. Anda dapat menerbitkannya secara manual."}
+                        </span>
+
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          {matchedCert ? (
+                            <a
+                              href={`/verify/${encodeURIComponent(matchedCert.code)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                padding: "8px 14px",
+                                borderRadius: "10px",
+                                border: "2px solid #1C2430",
+                                background: "#1668E8",
+                                color: "#FFFFFF",
+                                boxShadow: "2px 2px 0px #1C2430",
+                                fontSize: "12.5px",
+                                fontWeight: 800,
+                                textDecoration: "none",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                              }}
+                            >
+                              <ExternalLink style={{ width: "14px", height: "14px" }} />
+                              <span>Buka Halaman Verifikasi (/verify/{matchedCert.code})</span>
+                            </a>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={issuingMemberCert}
+                              onClick={() => void handleIssueMemberCertManual(certPreviewMember)}
+                              style={{
+                                padding: "8px 14px",
+                                borderRadius: "10px",
+                                border: "2px solid #1C2430",
+                                background: "#C3F53C",
+                                color: "#1C2430",
+                                boxShadow: "2px 2px 0px #1C2430",
+                                fontSize: "12.5px",
+                                fontWeight: 800,
+                                cursor: issuingMemberCert ? "not-allowed" : "pointer",
+                                opacity: issuingMemberCert ? 0.65 : 1,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "6px",
+                              }}
+                            >
+                              <Plus style={{ width: "14px", height: "14px" }} />
+                              <span>
+                                {issuingMemberCert ? "Menerbitkan..." : "Terbitkan Sertifikat Manual"}
+                              </span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setCertPreviewMember(null)}
+                            style={{
+                              padding: "8px 16px",
+                              borderRadius: "10px",
+                              border: "2px solid #1C2430",
+                              background: "#FFFFFF",
+                              color: "#1C2430",
+                              fontSize: "13px",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            Tutup
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* EDIT MEMBER / RESET SANDI / DEVICE HWID MODAL */}
               {editingMember && (

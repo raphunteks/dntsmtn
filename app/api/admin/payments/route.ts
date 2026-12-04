@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { requireSuperadmin } from "@/lib/auth";
 import {
+  appendAuditLog,
+  deletePayment,
   getAllCertificates,
   getAllLessonQa,
   getAllPayments,
@@ -132,6 +134,42 @@ export async function GET() {
     console.error("Error in GET /api/admin/payments:", err);
     return NextResponse.json(
       { ok: false, message: "Gagal memuat data transaksi pembayaran." },
+      { status: 500 }
+    );
+  }
+}
+
+const ORDER_ID_REGEX = /^[A-Za-z0-9_-]{4,80}$/;
+
+export async function DELETE(req: Request) {
+  const auth = await requireSuperadmin();
+  if (auth.error) return auth.error;
+
+  const orderId = new URL(req.url).searchParams.get("orderId")?.trim() || "";
+  if (!ORDER_ID_REGEX.test(orderId)) {
+    return NextResponse.json(
+      { ok: false, message: "Parameter orderId tidak valid." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    await deletePayment(orderId);
+    await appendAuditLog({
+      actorEmail: auth.session.email,
+      action: "DELETE_PAYMENT",
+      target: orderId,
+      detail: "Menghapus transaksi dari database",
+    });
+
+    return NextResponse.json({
+      ok: true,
+      message: `Transaksi ${orderId} berhasil dihapus dari database.`,
+    });
+  } catch (err: unknown) {
+    console.error("Error in DELETE /api/admin/payments:", err);
+    return NextResponse.json(
+      { ok: false, message: "Gagal menghapus transaksi dari database." },
       { status: 500 }
     );
   }

@@ -11,6 +11,8 @@ import {
   recordOnlineLearner,
 } from "@/lib/storage";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   const auth = await requireActiveSession();
   if (auth.error) return auth.error;
@@ -38,23 +40,30 @@ export async function GET() {
       getMemberProgress(email),
     ]);
 
-    return NextResponse.json({
-      ok: true,
-      data: {
-        curriculum,
-        styles,
-        prompts,
-        dictionary,
-        vfx,
-        updates,
-        progress,
-        user: {
-          email,
-          name: displayName,
-          role: session.role,
+    return NextResponse.json(
+      {
+        ok: true,
+        data: {
+          curriculum,
+          styles,
+          prompts,
+          dictionary,
+          vfx,
+          updates,
+          progress,
+          user: {
+            email,
+            name: displayName,
+            role: session.role,
+          },
         },
       },
-    });
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
   } catch (err) {
     console.error("Error fetching LMS data:", err);
     return NextResponse.json(
