@@ -20,6 +20,7 @@ import {
   UserPlus,
   LogIn,
 } from "lucide-react";
+import { TurnstileWidget, isTurnstileClientEnabled } from "@/components/security/TurnstileWidget";
 
 function getSafeNextRedirect(
   nextParam: string | null,
@@ -59,6 +60,8 @@ function LoginPageContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   // Forward legacy /login?tab=register or /login?step=set_password links to /register
   useEffect(() => {
@@ -91,6 +94,11 @@ function LoginPageContent() {
       return;
     }
 
+    if (isTurnstileClientEnabled() && !turnstileToken) {
+      setError("Harap centang verifikasi keamanan Cloudflare terlebih dahulu.");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -102,12 +110,15 @@ function LoginPageContent() {
           email: loginEmail.trim(),
           password: loginPassword,
           loginRole: requestedRole,
+          turnstileToken: turnstileToken || undefined,
         }),
       });
 
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
         setError(json.message || "Email atau kata sandi tidak sesuai.");
+        setTurnstileToken("");
+        setTurnstileReset((n) => n + 1);
         setLoading(false);
         return;
       }
@@ -536,6 +547,12 @@ function LoginPageContent() {
                   </button>
                 </div>
               </div>
+
+              {/* CLOUDFLARE TURNSTILE CHECKBOX */}
+              <TurnstileWidget
+                onVerify={setTurnstileToken}
+                resetSignal={turnstileReset}
+              />
 
               {/* ACTION BUTTON */}
               <motion.button

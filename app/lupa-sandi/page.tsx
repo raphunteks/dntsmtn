@@ -18,6 +18,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { validatePasswordCriteria } from "@/lib/password-rules";
+import { TurnstileWidget, isTurnstileClientEnabled } from "@/components/security/TurnstileWidget";
 
 function LupaSandiContent() {
   const searchParams = useSearchParams();
@@ -29,6 +30,8 @@ function LupaSandiContent() {
   const [submitted, setSubmitted] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   // Mode 2: Set new password via email token
   const [password, setPassword] = useState("");
@@ -43,6 +46,11 @@ function LupaSandiContent() {
     const cleanEmail = email.trim();
     if (!cleanEmail) return;
 
+    if (isTurnstileClientEnabled() && !turnstileToken) {
+      setError("Harap centang verifikasi keamanan Cloudflare terlebih dahulu.");
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setSuccessMessage(null);
@@ -51,11 +59,16 @@ function LupaSandiContent() {
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: cleanEmail }),
+        body: JSON.stringify({
+          email: cleanEmail,
+          turnstileToken: turnstileToken || undefined,
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
         setError(json.message || "Gagal mengirim tautan pemulihan kata sandi.");
+        setTurnstileToken("");
+        setTurnstileReset((n) => n + 1);
         return;
       }
       setSuccessMessage(
@@ -397,6 +410,11 @@ function LupaSandiContent() {
                 />
               </div>
             </div>
+
+            <TurnstileWidget
+              onVerify={setTurnstileToken}
+              resetSignal={turnstileReset}
+            />
 
             <button
               type="submit"

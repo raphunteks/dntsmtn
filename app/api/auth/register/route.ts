@@ -18,6 +18,7 @@ import { validatePasswordCriteria } from "@/lib/password-rules";
 import { getSumopodConfig } from "@/lib/redis";
 import { sendTransactionalEmail } from "@/lib/mailer";
 import { renderWelcomeMemberEmail } from "@/lib/email-templates";
+import { verifyTurnstileToken, getClientIpFromRequest } from "@/lib/turnstile";
 
 export async function POST(req: Request) {
   try {
@@ -29,6 +30,16 @@ export async function POST(req: Request) {
     const confirmPassword = typeof body?.confirmPassword === "string" ? body.confirmPassword : "";
     const orderId = typeof body?.orderId === "string" ? body.orderId : "";
     const order_id = typeof body?.order_id === "string" ? body.order_id : "";
+    const turnstileToken =
+      typeof body?.turnstileToken === "string" ? body.turnstileToken : undefined;
+
+    const captcha = await verifyTurnstileToken(turnstileToken, getClientIpFromRequest(req));
+    if (!captcha.ok) {
+      return NextResponse.json(
+        { ok: false, message: captcha.message || "Verifikasi Cloudflare diperlukan." },
+        { status: 400 }
+      );
+    }
 
     const resolvedOrderId = (orderId || order_id || "").trim();
 

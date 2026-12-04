@@ -25,6 +25,7 @@ import {
   QrCode,
 } from "lucide-react";
 import { validatePasswordCriteria } from "@/lib/password-rules";
+import { TurnstileWidget, isTurnstileClientEnabled } from "@/components/security/TurnstileWidget";
 
 interface LivePricing {
   title: string;
@@ -101,6 +102,8 @@ function RegisterPageContent() {
   const [submittingRegister, setSubmittingRegister] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
 
   const criteria = validatePasswordCriteria(password);
 
@@ -244,6 +247,11 @@ function RegisterPageContent() {
       return;
     }
 
+    if (isTurnstileClientEnabled() && !turnstileToken) {
+      setError("Harap centang verifikasi keamanan Cloudflare terlebih dahulu.");
+      return;
+    }
+
     setCreatingOrder(true);
     try {
       const res = await fetch("/api/payment/create", {
@@ -254,14 +262,19 @@ function RegisterPageContent() {
           email: email.trim(),
           phone: phone.trim(),
           couponCode: discountInfo?.valid ? discountInfo.code : undefined,
+          turnstileToken: turnstileToken || undefined,
         }),
       });
 
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok || !json.data) {
         setError(json.message || "Gagal membuat pesanan pembayaran QRIS SumoPod.");
+        setTurnstileToken("");
+        setTurnstileReset((n) => n + 1);
         return;
       }
+      setTurnstileToken("");
+      setTurnstileReset((n) => n + 1);
 
       const orderData = json.data;
       if (orderData.status === "completed") {
@@ -303,6 +316,11 @@ function RegisterPageContent() {
       return;
     }
 
+    if (isTurnstileClientEnabled() && !turnstileToken) {
+      setError("Harap centang verifikasi keamanan Cloudflare terlebih dahulu.");
+      return;
+    }
+
     setSubmittingRegister(true);
 
     try {
@@ -316,12 +334,15 @@ function RegisterPageContent() {
           password,
           confirmPassword,
           orderId: verifiedOrder.orderId,
+          turnstileToken: turnstileToken || undefined,
         }),
       });
 
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.ok) {
         setError(json.message || "Pendaftaran akun gagal.");
+        setTurnstileToken("");
+        setTurnstileReset((n) => n + 1);
         setSubmittingRegister(false);
         return;
       }
@@ -883,6 +904,11 @@ function RegisterPageContent() {
                     </div>
                   </div>
 
+                  <TurnstileWidget
+                    onVerify={setTurnstileToken}
+                    resetSignal={turnstileReset}
+                  />
+
                   {/* SUBMIT REGISTER BUTTON */}
                   <motion.button
                     type="submit"
@@ -1264,6 +1290,11 @@ function RegisterPageContent() {
                     />
                   </div>
                 </div>
+
+                <TurnstileWidget
+                  onVerify={setTurnstileToken}
+                  resetSignal={turnstileReset}
+                />
 
                 <motion.button
                   type="submit"

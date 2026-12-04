@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Download, Monitor, Sparkles, Layers, Cpu, Volume2, ShieldCheck, Play, Check, ChevronLeft, ChevronRight, RotateCw, Tag, ArrowRight, CheckCircle2, Lock, QrCode, ExternalLink, X, Zap } from "lucide-react";
 import { CmsData } from "@/lib/db/schema";
+import { TurnstileWidget, isTurnstileClientEnabled } from "@/components/security/TurnstileWidget";
 
 interface VideoModalData {
   yt: string;
@@ -97,6 +98,8 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
     status: string;
   } | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkoutTurnstileToken, setCheckoutTurnstileToken] = useState("");
+  const [checkoutTurnstileReset, setCheckoutTurnstileReset] = useState(0);
 
   // Live SumoPod Payment Verification States
   const [paymentVerified, setPaymentVerified] = useState(false);
@@ -183,6 +186,10 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
       setCheckoutError("Mohon lengkapi nama lengkap dan alamat email Anda.");
       return;
     }
+    if (isTurnstileClientEnabled() && !checkoutTurnstileToken) {
+      setCheckoutError("Harap centang verifikasi keamanan Cloudflare terlebih dahulu.");
+      return;
+    }
     setOrderLoading(true);
     try {
       const res = await fetch("/api/payment/create", {
@@ -193,10 +200,13 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
           email: checkoutEmail,
           phone: checkoutPhone,
           couponCode: discountApplied?.valid ? discountApplied.code : undefined,
+          turnstileToken: checkoutTurnstileToken || undefined,
         }),
       });
       const json = await res.json();
       if (json.ok && json.data) {
+        setCheckoutTurnstileToken("");
+        setCheckoutTurnstileReset((n) => n + 1);
         setOrderModal({
           orderId: json.data.orderId,
           amount: json.data.amount,
@@ -204,6 +214,8 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
           status: json.data.status,
         });
       } else {
+        setCheckoutTurnstileToken("");
+        setCheckoutTurnstileReset((n) => n + 1);
         setCheckoutError(json.message || "Gagal membuat pesanan QRIS SumoPod.");
       }
     } catch {
@@ -1408,6 +1420,11 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
                         Rp {(discountApplied?.valid && discountApplied.finalPrice !== undefined ? discountApplied.finalPrice : (data.pricing?.salePrice || 149000)).toLocaleString("id-ID")}
                       </span>
                     </div>
+
+                    <TurnstileWidget
+                      onVerify={setCheckoutTurnstileToken}
+                      resetSignal={checkoutTurnstileReset}
+                    />
 
                     <button
                       type="submit"

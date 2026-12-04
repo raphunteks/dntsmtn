@@ -8,6 +8,7 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import { findUserByEmail } from "@/lib/storage";
+import { verifyTurnstileToken, getClientIpFromRequest } from "@/lib/turnstile";
 
 export async function POST(req: Request) {
   try {
@@ -18,6 +19,16 @@ export async function POST(req: Request) {
       body?.loginRole === "superadmin" || body?.loginRole === "member"
         ? body.loginRole
         : undefined;
+    const turnstileToken =
+      typeof body?.turnstileToken === "string" ? body.turnstileToken : undefined;
+
+    const captcha = await verifyTurnstileToken(turnstileToken, getClientIpFromRequest(req));
+    if (!captcha.ok) {
+      return NextResponse.json(
+        { ok: false, message: captcha.message || "Verifikasi Cloudflare diperlukan." },
+        { status: 400 }
+      );
+    }
 
     if (!email.trim() || !password.trim()) {
       return NextResponse.json(

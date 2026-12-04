@@ -2,11 +2,23 @@ import { NextResponse } from "next/server";
 import { getSumopodConfig } from "@/lib/redis";
 import { validateDiscount, savePayment } from "@/lib/storage";
 import { getCmsDataAsync } from "@/lib/db";
+import { verifyTurnstileToken, getClientIpFromRequest } from "@/lib/turnstile";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { name, email, phone, couponCode } = body;
+    const { name, email, phone, couponCode, turnstileToken } = body;
+
+    const captcha = await verifyTurnstileToken(
+      typeof turnstileToken === "string" ? turnstileToken : undefined,
+      getClientIpFromRequest(req)
+    );
+    if (!captcha.ok) {
+      return NextResponse.json(
+        { ok: false, message: captcha.message || "Verifikasi Cloudflare diperlukan." },
+        { status: 400 }
+      );
+    }
 
     if (!name || !email) {
       return NextResponse.json(

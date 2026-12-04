@@ -7,6 +7,7 @@ import {
 } from "@/lib/storage";
 import { sendTransactionalEmail } from "@/lib/mailer";
 import { renderPasswordResetEmail } from "@/lib/email-templates";
+import { verifyTurnstileToken, getClientIpFromRequest } from "@/lib/turnstile";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GENERIC_SUCCESS_MESSAGE =
@@ -16,6 +17,16 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const rawEmail = typeof body?.email === "string" ? body.email.trim() : "";
+    const turnstileToken =
+      typeof body?.turnstileToken === "string" ? body.turnstileToken : undefined;
+
+    const captcha = await verifyTurnstileToken(turnstileToken, getClientIpFromRequest(req));
+    if (!captcha.ok) {
+      return NextResponse.json(
+        { ok: false, message: captcha.message || "Verifikasi Cloudflare diperlukan." },
+        { status: 400 }
+      );
+    }
 
     if (!rawEmail || !EMAIL_REGEX.test(rawEmail)) {
       return NextResponse.json(
