@@ -1,0 +1,105 @@
+import { NextResponse } from "next/server";
+import {
+  createSessionToken,
+  getAdminPassword,
+  isAdminEmail,
+  setSessionCookie,
+  timingSafeStringEqual,
+  verifyPassword,
+} from "@/lib/auth";
+import { findUserByEmail } from "@/lib/storage";
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const email = typeof body?.email === "string" ? body.email : "";
+    const password = typeof body?.password === "string" ? body.password : "";
+    const loginRole =
+      body?.loginRole === "superadmin" || body?.loginRole === "member"
+        ? body.loginRole
+        : undefined;
+
+    if (!email.trim() || !password.trim()) {
+      return NextResponse.json(
+        { ok: false, message: "Alamat email dan kata sandi wajib diisi." },
+        { status: 400 }
+      );
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    const adminAccount = isAdminEmail(cleanEmail);
+
+    if (loginRole === "superadmin" && !adminAccount) {
+      return NextResponse.json(
+        { ok: false, message: "Akun ini tidak memiliki wewenang Superadmin." },
+        { status: 403 }
+      );
+    }
+
+    if (adminAccount) {
+      const adminPassword = getAdminPassword();
+      if (!timingSafeStringEqual(password, adminPassword)) {
+        return NextResponse.json(
+          { ok: false, message: "Email atau kata sandi tidak sesuai." },
+          { status: 401 }
+        );
+      }
+
+      const token = createSessionToken(cleanEmail, "superadmin");
+      const res = NextResponse.json({
+        ok: true,
+        message: "Login berhasil sebagai Superadmin.",
+        user: {
+          email: cleanEmail,
+          name: "Superadmin",
+          role: "superadmin" as const,
+        },
+        redirectUrl: "/admin",
+      });
+      setSessionCookie(res, token);
+      return res;
+    }
+
+    const user = await findUserByEmail(cleanEmail);
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      return NextResponse.json(
+        { ok: false, message: "Email atau kata sandi tidak sesuai." },
+        { status: 401 }
+      );
+    }
+
+    if (user.licenseStatus === "suspended") {
+      return NextResponse.json(
+        { ok: false, message: "Akun Anda sedang ditangguhkan oleh administrator." },
+        { status: 403 }
+      );
+    }
+
+    if (user.licenseStatus === "pending_payment") {
+      return NextResponse.json(
+        { ok: false, message: "Pembayaran akun belum terverifikasi." },
+        { status: 403 }
+      );
+    }
+
+    const token = createSessionToken(cleanEmail, "member");
+    const res = NextResponse.json({
+      ok: true,
+      message: "Login berhasil sebagai Member.",
+      user: {
+        email: cleanEmail,
+        name: user.name,
+        role: "member" as const,
+      },
+      redirectUrl: "/kelas",
+    });
+    setSessionCookie(res, token);
+    return res;
+  } catch (err: unknown) {
+    const errorMessage = err instanceof Error ? err.message : "Terjadi kesalahan server internal.";
+    return NextResponse.json(
+      { ok: false, message: errorMessage },
+      { status: 500 }
+    );
+  }
+}

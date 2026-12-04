@@ -1,0 +1,871 @@
+import fs from "fs";
+import path from "path";
+import { NextResponse } from "next/server";
+import { redis, REDIS_KEYS, getSumopodConfig } from "./redis";
+import { isAdminEmail, requireAuth, type SessionPayload } from "./auth";
+import type { ModuleItem, StyleItem, PromptItem, KamusItem, EffectItem, UpdateItem } from "@/data/lms-data";
+
+export interface MemberProgress {
+  email: string;
+  name: string;
+  role: "superadmin" | "member";
+  completedLessons: string[];
+  checkedTasks: string[];
+  copiedPromptsCount: number;
+  lastLessonId: string;
+  activityDays: { day: string; active: boolean; count: number }[];
+}
+
+export interface MemberDevice {
+  id: string;
+  deviceName: string;
+  os: string;
+  browser: string;
+  lastActive: string;
+  isCurrent: boolean;
+}
+
+export interface MemberProfile {
+  name: string;
+  email: string;
+  phone: string;
+  profession: string;
+  clinic: string;
+  city: string;
+  avatar?: string;
+  memberId: string;
+  licenseType: string;
+  joinedDate: string;
+  devices: MemberDevice[];
+}
+
+export interface UserAccount {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  passwordHash?: string;
+  role: "superadmin" | "member";
+  licenseStatus: "active" | "pending_payment" | "suspended";
+  registeredAt: string;
+  paidAt?: string;
+  paymentId?: string;
+  amountPaid?: number;
+}
+
+export type PublicUserAccount = Omit<UserAccount, "passwordHash">;
+
+export interface DiscountCoupon {
+  id: string;
+  code: string;
+  discountPercent: number; // 1-100%
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  active: boolean;
+  usageCount: number;
+  maxUsage?: number;
+  createdAt: string;
+}
+
+export interface PaymentRecord {
+  orderId: string;
+  paymentId?: string;
+  amount: number;
+  discountApplied?: number;
+  couponCode?: string;
+  status: "pending" | "completed" | "failed" | "expired";
+  email: string;
+  customerName: string;
+  customerPhone: string;
+  paymentLinkUrl?: string;
+  qrString?: string;
+  createdAt: string;
+  paidAt?: string;
+}
+
+export interface OnlineLearner {
+  id: string;
+  email?: string;
+  name: string;
+  avatarSeed: number;
+  role: string;
+  currentActivity: string;
+  deskId: number;
+  status: "active" | "rendering" | "idle";
+  joinedAt: string;
+  lastSeenAt?: number;
+}
+
+export interface PasswordResetRequest {
+  id: string;
+  email: string;
+  requestedAt: string;
+  status: "pending" | "resolved";
+}
+
+interface LmsStoreData {
+  curriculum: ModuleItem[];
+  styles: StyleItem[];
+  prompts: PromptItem[];
+  dictionary: KamusItem[];
+  vfx: EffectItem[];
+  updates: UpdateItem[];
+  members: Record<string, MemberProgress>;
+  profiles?: Record<string, MemberProfile>;
+  users?: UserAccount[];
+  discounts?: DiscountCoupon[];
+  payments?: Record<string, PaymentRecord>;
+  onlineLearners?: OnlineLearner[];
+  passwordResets?: PasswordResetRequest[];
+}
+
+const LOCAL_STORE_FILE = path.join(process.cwd(), "data", "lms-store.json");
+
+function readLocalStore(): LmsStoreData {
+  try {
+    if (!fs.existsSync(LOCAL_STORE_FILE)) {
+      return {
+        curriculum: [],
+        styles: [],
+        prompts: [],
+        dictionary: [],
+        vfx: [],
+        updates: [],
+        members: {},
+      };
+    }
+    const raw = fs.readFileSync(LOCAL_STORE_FILE, "utf-8");
+    return JSON.parse(raw) as LmsStoreData;
+  } catch (err) {
+    console.error("Failed to read local store:", err);
+    return {
+      curriculum: [],
+      styles: [],
+      prompts: [],
+      dictionary: [],
+      vfx: [],
+      updates: [],
+      members: {},
+    };
+  }
+}
+
+function writeLocalStore(data: LmsStoreData): boolean {
+  try {
+    const dir = path.dirname(LOCAL_STORE_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(LOCAL_STORE_FILE, JSON.stringify(data, null, 2), "utf-8");
+    return true;
+  } catch (err) {
+    console.error("Failed to write local store:", err);
+    return false;
+  }
+}
+
+export function sanitizeUserAccount(user: UserAccount): PublicUserAccount {
+  const { passwordHash: _omitted, ...safe } = user;
+  void _omitted;
+  return safe;
+}
+
+// ============================================================================
+// 1. CURRICULUM
+// ============================================================================
+export async function getCurriculum(): Promise<ModuleItem[]> {
+  try {
+    const remote = await redis.get<ModuleItem[]>(REDIS_KEYS.CURRICULUM);
+    if (remote && Array.isArray(remote) && remote.length > 0) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getCurriculum fallback to local:", err instanceof Error ? err.message : err);
+  }
+  const local = readLocalStore();
+  return local.curriculum || [];
+}
+
+export async function saveCurriculum(curriculum: ModuleItem[]): Promise<boolean> {
+  const local = readLocalStore();
+  local.curriculum = curriculum;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.CURRICULUM, curriculum);
+  } catch (err) {
+    console.warn("Upstash Redis write failed (saved to local fallback):", err instanceof Error ? err.message : err);
+  }
+  return true;
+}
+
+export async function updateLessonVideo(lessonId: string, youtubeId: string): Promise<boolean> {
+  const curriculum = await getCurriculum();
+  let found = false;
+  for (const mod of curriculum) {
+    for (const les of mod.lessons) {
+      if (les.id === lessonId || les.code === lessonId) {
+        les.youtubeId = youtubeId.trim();
+        found = true;
+        break;
+      }
+    }
+    if (found) break;
+  }
+  if (found) {
+    await saveCurriculum(curriculum);
+  }
+  return found;
+}
+
+// ============================================================================
+// 2. STYLES
+// ============================================================================
+export async function getStyles(): Promise<StyleItem[]> {
+  try {
+    const remote = await redis.get<StyleItem[]>(REDIS_KEYS.STYLES);
+    if (remote && Array.isArray(remote) && remote.length > 0) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getStyles fallback to local:", err instanceof Error ? err.message : err);
+  }
+  return readLocalStore().styles || [];
+}
+
+export async function saveStyles(styles: StyleItem[]): Promise<boolean> {
+  const local = readLocalStore();
+  local.styles = styles;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.STYLES, styles);
+  } catch (err) {
+    console.warn("Upstash Redis write styles failed:", err instanceof Error ? err.message : err);
+  }
+  return true;
+}
+
+// ============================================================================
+// 3. PROMPTS
+// ============================================================================
+export async function getPrompts(): Promise<PromptItem[]> {
+  try {
+    const remote = await redis.get<PromptItem[]>(REDIS_KEYS.PROMPTS);
+    if (remote && Array.isArray(remote) && remote.length > 0) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getPrompts fallback to local:", err instanceof Error ? err.message : err);
+  }
+  return readLocalStore().prompts || [];
+}
+
+export async function savePrompts(prompts: PromptItem[]): Promise<boolean> {
+  const local = readLocalStore();
+  local.prompts = prompts;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.PROMPTS, prompts);
+  } catch (err) {
+    console.warn("Upstash Redis write prompts failed:", err instanceof Error ? err.message : err);
+  }
+  return true;
+}
+
+// ============================================================================
+// 4. DICTIONARY
+// ============================================================================
+export async function getDictionary(): Promise<KamusItem[]> {
+  try {
+    const remote = await redis.get<KamusItem[]>(REDIS_KEYS.DICTIONARY);
+    if (remote && Array.isArray(remote) && remote.length > 0) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getDictionary fallback to local:", err instanceof Error ? err.message : err);
+  }
+  return readLocalStore().dictionary || [];
+}
+
+// ============================================================================
+// 5. VFX
+// ============================================================================
+export async function getVfx(): Promise<EffectItem[]> {
+  try {
+    const remote = await redis.get<EffectItem[]>(REDIS_KEYS.VFX);
+    if (remote && Array.isArray(remote) && remote.length > 0) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getVfx fallback to local:", err instanceof Error ? err.message : err);
+  }
+  return readLocalStore().vfx || [];
+}
+
+// ============================================================================
+// 6. MEMBER PROGRESS
+// ============================================================================
+export async function getMemberProgress(email: string): Promise<MemberProgress> {
+  const cleanEmail = email.toLowerCase().trim();
+  const resolvedRole: "superadmin" | "member" = isAdminEmail(cleanEmail) ? "superadmin" : "member";
+
+  try {
+    const remote = await redis.get<MemberProgress>(REDIS_KEYS.MEMBER_PROGRESS(cleanEmail));
+    if (remote && remote.email) {
+      return { ...remote, role: resolvedRole };
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getMemberProgress fallback to local:", err instanceof Error ? err.message : err);
+  }
+
+  const local = readLocalStore();
+  if (local.members && local.members[cleanEmail]) {
+    return { ...local.members[cleanEmail], role: resolvedRole };
+  }
+
+  const user = await findUserByEmail(cleanEmail);
+  const defaultProgress: MemberProgress = {
+    email: cleanEmail,
+    name: user?.name || cleanEmail.split("@")[0],
+    role: resolvedRole,
+    completedLessons: [],
+    checkedTasks: [],
+    copiedPromptsCount: 0,
+    lastLessonId: "0-0",
+    activityDays: [
+      { day: "Sen", active: false, count: 0 },
+      { day: "Sel", active: false, count: 0 },
+      { day: "Rab", active: false, count: 0 },
+      { day: "Kam", active: false, count: 0 },
+      { day: "Jum", active: false, count: 0 },
+      { day: "Sab", active: false, count: 0 },
+      { day: "Min", active: false, count: 0 },
+    ],
+  };
+
+  local.members = local.members || {};
+  local.members[cleanEmail] = defaultProgress;
+  writeLocalStore(local);
+  return defaultProgress;
+}
+
+export async function updateMemberProgress(
+  email: string,
+  updates: Partial<MemberProgress>
+): Promise<MemberProgress> {
+  const current = await getMemberProgress(email);
+  const updated: MemberProgress = {
+    ...current,
+    ...updates,
+    email: current.email,
+    role: isAdminEmail(current.email) ? "superadmin" : "member",
+  };
+
+  const local = readLocalStore();
+  local.members = local.members || {};
+  local.members[current.email] = updated;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.MEMBER_PROGRESS(current.email), updated);
+  } catch (err) {
+    console.warn("Upstash Redis write member progress failed:", err instanceof Error ? err.message : err);
+  }
+
+  return updated;
+}
+
+// ============================================================================
+// 7. MEMBER PROFILE & HWID MANAGEMENT
+// ============================================================================
+export async function getMemberProfile(email: string): Promise<MemberProfile> {
+  const cleanEmail = email.toLowerCase().trim();
+  try {
+    const remote = await redis.get<MemberProfile>(REDIS_KEYS.MEMBER_PROFILE(cleanEmail));
+    if (remote && remote.email) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getMemberProfile fallback:", err instanceof Error ? err.message : err);
+  }
+
+  const local = readLocalStore();
+  const profiles = local.profiles || {};
+  if (profiles[cleanEmail]) {
+    return profiles[cleanEmail];
+  }
+
+  const user = await findUserByEmail(cleanEmail);
+  const isAdmin = isAdminEmail(cleanEmail);
+  const joined = user?.registeredAt ? user.registeredAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const year = joined.slice(0, 4);
+  const suffix = String(Math.floor(10000 + Math.random() * 89999));
+
+  const defaultProfile: MemberProfile = {
+    name: user?.name || (isAdmin ? "Superadmin" : cleanEmail.split("@")[0]),
+    email: cleanEmail,
+    phone: user?.phone || "",
+    profession: isAdmin ? "Superadmin Platform" : "Dokter Gigi & Motion Creator",
+    clinic: "",
+    city: "",
+    avatar: "",
+    memberId: isAdmin ? `DWM-${year}-ADMIN` : `DWM-${year}-${suffix}`,
+    licenseType: isAdmin ? "SUPERADMIN · FULL ACCESS" : "LIFETIME PRO · DENTSWEB REMOTION",
+    joinedDate: joined,
+    devices: [
+      {
+        id: "hwid-1",
+        deviceName: "Perangkat Utama (Sesi Web Aktif)",
+        os: "Browser Terverifikasi",
+        browser: "Sesi Aktif",
+        lastActive: "Sedang Aktif Sekarang",
+        isCurrent: true,
+      },
+      {
+        id: "hwid-2",
+        deviceName: "Slot Perangkat 2 (Tersedia)",
+        os: "Belum Terdaftar",
+        browser: "Siap ditautkan dari PC / Laptop kedua",
+        lastActive: "-",
+        isCurrent: false,
+      },
+    ],
+  };
+
+  local.profiles = profiles;
+  local.profiles[cleanEmail] = defaultProfile;
+  writeLocalStore(local);
+  return defaultProfile;
+}
+
+export async function saveMemberProfile(
+  email: string,
+  updates: Partial<MemberProfile>
+): Promise<MemberProfile> {
+  const current = await getMemberProfile(email);
+  const updated: MemberProfile = {
+    ...current,
+    ...updates,
+    email: current.email,
+  };
+
+  const local = readLocalStore();
+  const profiles = local.profiles || {};
+  profiles[current.email] = updated;
+  local.profiles = profiles;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.MEMBER_PROFILE(current.email), updated);
+  } catch (err) {
+    console.warn("Upstash Redis write member profile failed:", err instanceof Error ? err.message : err);
+  }
+
+  return updated;
+}
+
+// ============================================================================
+// 8. USER MANAGEMENT & AUTH
+// ============================================================================
+function buildInitialSeedUsers(): UserAccount[] {
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (!adminEmail) return [];
+  return [
+    {
+      id: "user-superadmin",
+      name: "Superadmin DentsWeb",
+      email: adminEmail,
+      phone: "",
+      role: "superadmin",
+      licenseStatus: "active",
+      registeredAt: new Date().toISOString().slice(0, 16).replace("T", " "),
+      amountPaid: 0,
+    },
+  ];
+}
+
+export async function getAllUsers(): Promise<UserAccount[]> {
+  try {
+    const remote = await redis.get<UserAccount[]>(REDIS_KEYS.USERS);
+    if (remote && Array.isArray(remote) && remote.length > 0) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getAllUsers fallback:", err instanceof Error ? err.message : err);
+  }
+
+  const local = readLocalStore();
+  if (local.users && Array.isArray(local.users) && local.users.length > 0) {
+    return local.users;
+  }
+
+  const seed = buildInitialSeedUsers();
+  if (seed.length > 0) {
+    local.users = seed;
+    writeLocalStore(local);
+    try {
+      await redis.set(REDIS_KEYS.USERS, seed);
+    } catch {}
+  }
+  return seed;
+}
+
+export async function saveUser(user: UserAccount): Promise<UserAccount> {
+  const users = await getAllUsers();
+  const normalizedEmail = user.email.toLowerCase().trim();
+  const cleanUser: UserAccount = {
+    ...user,
+    email: normalizedEmail,
+    role: isAdminEmail(normalizedEmail) ? "superadmin" : "member",
+  };
+
+  const existingIdx = users.findIndex((u) => u.email.toLowerCase() === normalizedEmail);
+  let updatedUsers: UserAccount[];
+
+  if (existingIdx >= 0) {
+    updatedUsers = [...users];
+    updatedUsers[existingIdx] = { ...updatedUsers[existingIdx], ...cleanUser };
+  } else {
+    updatedUsers = [cleanUser, ...users];
+  }
+
+  const local = readLocalStore();
+  local.users = updatedUsers;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.USERS, updatedUsers);
+  } catch (err) {
+    console.warn("Upstash Redis saveUser failed:", err instanceof Error ? err.message : err);
+  }
+
+  return existingIdx >= 0 ? updatedUsers[existingIdx] : cleanUser;
+}
+
+export async function findUserByEmail(email: string): Promise<UserAccount | null> {
+  const users = await getAllUsers();
+  return users.find((u) => u.email.toLowerCase() === email.toLowerCase().trim()) || null;
+}
+
+export async function deleteUserByEmail(email: string): Promise<boolean> {
+  const cleanEmail = email.toLowerCase().trim();
+  if (isAdminEmail(cleanEmail)) return false;
+
+  const users = await getAllUsers();
+  const updatedUsers = users.filter((u) => u.email.toLowerCase() !== cleanEmail);
+  if (updatedUsers.length === users.length) return false;
+
+  const local = readLocalStore();
+  local.users = updatedUsers;
+  if (local.members) delete local.members[cleanEmail];
+  if (local.profiles) delete local.profiles[cleanEmail];
+  if (local.onlineLearners) {
+    local.onlineLearners = local.onlineLearners.filter((l) => l.email !== cleanEmail);
+  }
+  writeLocalStore(local);
+
+  try {
+    await Promise.all([
+      redis.set(REDIS_KEYS.USERS, updatedUsers),
+      redis.del(REDIS_KEYS.MEMBER_PROGRESS(cleanEmail)),
+      redis.del(REDIS_KEYS.MEMBER_PROFILE(cleanEmail)),
+    ]);
+  } catch (err) {
+    console.warn("Upstash Redis deleteUserByEmail warning:", err instanceof Error ? err.message : err);
+  }
+
+  return true;
+}
+
+/**
+ * Verifies authenticated session AND ensures member accounts have active license status.
+ */
+export async function requireActiveSession(): Promise<
+  { session: SessionPayload; user: UserAccount | null; error?: never } | { session?: never; user?: never; error: NextResponse }
+> {
+  const auth = await requireAuth();
+  if (auth.error) return auth;
+
+  if (auth.session.role === "superadmin") {
+    const adminUser = await findUserByEmail(auth.session.email);
+    return { session: auth.session, user: adminUser };
+  }
+
+  const member = await findUserByEmail(auth.session.email);
+  if (!member) {
+    return {
+      error: NextResponse.json(
+        { ok: false, message: "Akun member tidak ditemukan. Silakan masuk kembali." },
+        { status: 401 }
+      ),
+    };
+  }
+
+  if (member.licenseStatus !== "active") {
+    return {
+      error: NextResponse.json(
+        {
+          ok: false,
+          message:
+            member.licenseStatus === "suspended"
+              ? "Lisensi akun Anda sedang ditangguhkan oleh administrator."
+              : "Lisensi akun Anda belum aktif. Selesaikan pembayaran terlebih dahulu.",
+        },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return { session: auth.session, user: member };
+}
+
+// ============================================================================
+// 9. DISCOUNT COUPONS MANAGEMENT
+// ============================================================================
+export async function getAllDiscounts(): Promise<DiscountCoupon[]> {
+  try {
+    const remote = await redis.get<DiscountCoupon[]>(REDIS_KEYS.DISCOUNTS);
+    if (remote && Array.isArray(remote)) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getAllDiscounts fallback:", err instanceof Error ? err.message : err);
+  }
+
+  const local = readLocalStore();
+  return Array.isArray(local.discounts) ? local.discounts : [];
+}
+
+export async function saveDiscount(coupon: DiscountCoupon): Promise<DiscountCoupon> {
+  const discounts = await getAllDiscounts();
+  const cleanCode = coupon.code.trim().toUpperCase();
+  const existingIdx = discounts.findIndex((d) => d.id === coupon.id || d.code.toUpperCase() === cleanCode);
+  let updated: DiscountCoupon[];
+
+  const cleanCoupon: DiscountCoupon = {
+    ...coupon,
+    code: cleanCode,
+  };
+
+  if (existingIdx >= 0) {
+    updated = [...discounts];
+    updated[existingIdx] = { ...updated[existingIdx], ...cleanCoupon };
+  } else {
+    updated = [cleanCoupon, ...discounts];
+  }
+
+  const local = readLocalStore();
+  local.discounts = updated;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.DISCOUNTS, updated);
+  } catch (err) {
+    console.warn("Upstash Redis saveDiscount failed:", err instanceof Error ? err.message : err);
+  }
+
+  return cleanCoupon;
+}
+
+export async function incrementDiscountUsage(code: string): Promise<void> {
+  const cleanCode = code.trim().toUpperCase();
+  const discounts = await getAllDiscounts();
+  const target = discounts.find((d) => d.code.toUpperCase() === cleanCode);
+  if (!target) return;
+  await saveDiscount({
+    ...target,
+    usageCount: (target.usageCount || 0) + 1,
+  });
+}
+
+export async function deleteDiscount(id: string): Promise<boolean> {
+  const discounts = await getAllDiscounts();
+  const updated = discounts.filter((d) => d.id !== id);
+
+  const local = readLocalStore();
+  local.discounts = updated;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.DISCOUNTS, updated);
+  } catch {}
+  return true;
+}
+
+export async function validateDiscount(code: string, basePriceOverride?: number): Promise<{
+  valid: boolean;
+  discount?: DiscountCoupon;
+  discountPercent?: number;
+  discountAmount?: number;
+  finalPrice?: number;
+  reason?: string;
+}> {
+  if (!code) return { valid: false, reason: "Kode kupon wajib diisi." };
+  const cleanCode = code.trim().toUpperCase();
+  const discounts = await getAllDiscounts();
+  const coupon = discounts.find((d) => d.code === cleanCode);
+
+  if (!coupon) {
+    return { valid: false, reason: "Kode diskon tidak ditemukan." };
+  }
+
+  if (!coupon.active) {
+    return { valid: false, reason: "Kupon diskon sedang dinonaktifkan." };
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  if (coupon.startDate && today < coupon.startDate) {
+    return { valid: false, reason: `Kupon baru berlaku mulai tanggal ${coupon.startDate}.` };
+  }
+  if (coupon.endDate && today > coupon.endDate) {
+    return { valid: false, reason: `Kupon telah kedaluwarsa pada tanggal ${coupon.endDate}.` };
+  }
+  if (coupon.maxUsage && coupon.usageCount >= coupon.maxUsage) {
+    return { valid: false, reason: "Kuota pemakaian kupon diskon ini telah habis." };
+  }
+
+  let basePrice = basePriceOverride;
+  if (!basePrice) {
+    const fallbackPrice = getSumopodConfig().defaultPrice;
+    try {
+      const remoteCms = await redis.get<{ pricing?: { salePrice?: number } }>(REDIS_KEYS.CMS_DATA);
+      basePrice = remoteCms?.pricing?.salePrice || fallbackPrice;
+    } catch {
+      basePrice = fallbackPrice;
+    }
+  }
+
+  const discountAmount = Math.round((basePrice * coupon.discountPercent) / 100);
+  const finalPrice = Math.max(0, basePrice - discountAmount);
+
+  return {
+    valid: true,
+    discount: coupon,
+    discountPercent: coupon.discountPercent,
+    discountAmount,
+    finalPrice,
+  };
+}
+
+// ============================================================================
+// 10. SUMOPOD PAYMENT INVOICE & TRANSACTIONS
+// ============================================================================
+export async function savePayment(payment: PaymentRecord): Promise<PaymentRecord> {
+  const local = readLocalStore();
+  const payments = local.payments || {};
+  payments[payment.orderId] = payment;
+  local.payments = payments;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.PAYMENTS(payment.orderId), payment);
+  } catch (err) {
+    console.warn("Upstash Redis savePayment failed:", err instanceof Error ? err.message : err);
+  }
+
+  return payment;
+}
+
+export async function getPayment(orderId: string): Promise<PaymentRecord | null> {
+  try {
+    const remote = await redis.get<PaymentRecord>(REDIS_KEYS.PAYMENTS(orderId));
+    if (remote && remote.orderId) return remote;
+  } catch {}
+
+  const local = readLocalStore();
+  const payments = local.payments || {};
+  return payments[orderId] || null;
+}
+
+// ============================================================================
+// 11. ONLINE LEARNERS (REALTIME PRESENCE — NO HARDCODED MOCK DATA)
+// ============================================================================
+const ONLINE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+
+export async function getOnlineLearners(): Promise<OnlineLearner[]> {
+  const cutoff = Date.now() - ONLINE_TTL_MS;
+  try {
+    const remote = await redis.get<OnlineLearner[]>(REDIS_KEYS.ONLINE_LEARNERS);
+    if (remote && Array.isArray(remote)) {
+      return remote.filter((l) => !l.lastSeenAt || l.lastSeenAt >= cutoff);
+    }
+  } catch {}
+
+  const local = readLocalStore();
+  const learners = local.onlineLearners || [];
+  return learners.filter((l) => !l.lastSeenAt || l.lastSeenAt >= cutoff);
+}
+
+export async function recordOnlineLearner(entry: {
+  email: string;
+  name: string;
+  roleLabel: string;
+  currentActivity: string;
+  status?: "active" | "rendering" | "idle";
+}): Promise<void> {
+  const cleanEmail = entry.email.toLowerCase().trim();
+  const learners = await getOnlineLearners();
+  const now = Date.now();
+  const existingIdx = learners.findIndex((l) => l.email === cleanEmail || l.id === `learner-${cleanEmail}`);
+
+  const hash = Array.from(cleanEmail).reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const record: OnlineLearner = {
+    id: `learner-${cleanEmail}`,
+    email: cleanEmail,
+    name: entry.name || cleanEmail.split("@")[0],
+    avatarSeed: hash % 6,
+    role: entry.roleLabel,
+    currentActivity: entry.currentActivity,
+    deskId: existingIdx >= 0 ? learners[existingIdx].deskId : learners.length + 1,
+    status: entry.status || "active",
+    joinedAt: "Aktif barusan",
+    lastSeenAt: now,
+  };
+
+  const updated =
+    existingIdx >= 0
+      ? learners.map((l, i) => (i === existingIdx ? record : l))
+      : [record, ...learners].slice(0, 24);
+
+  const local = readLocalStore();
+  local.onlineLearners = updated;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.ONLINE_LEARNERS, updated);
+  } catch {}
+}
+
+// ============================================================================
+// 12. PASSWORD RESET REQUESTS (FOR SUPERADMIN REVIEW)
+// ============================================================================
+export async function recordPasswordResetRequest(email: string): Promise<PasswordResetRequest> {
+  const cleanEmail = email.toLowerCase().trim();
+  let requests: PasswordResetRequest[] = [];
+  try {
+    const remote = await redis.get<PasswordResetRequest[]>(REDIS_KEYS.PASSWORD_RESETS);
+    if (remote && Array.isArray(remote)) requests = remote;
+  } catch {
+    requests = readLocalStore().passwordResets || [];
+  }
+
+  const reqItem: PasswordResetRequest = {
+    id: `reset-${Date.now()}`,
+    email: cleanEmail,
+    requestedAt: new Date().toISOString(),
+    status: "pending",
+  };
+
+  const updated = [reqItem, ...requests.filter((r) => r.email !== cleanEmail || r.status !== "pending")].slice(0, 100);
+  const local = readLocalStore();
+  local.passwordResets = updated;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.PASSWORD_RESETS, updated);
+  } catch {}
+
+  return reqItem;
+}

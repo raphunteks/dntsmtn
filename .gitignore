@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+
+# Next.js build & cache
+.next/
+out/
+build/
+.vercel
+
+# Local Environment Variables (NEVER commit secrets)
+.env
+.env*.local
+!.env.example
+
+# Testing & logs
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# TypeScript incremental info
+*.tsbuildinfo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Large desktop installer binaries (>100MB GitHub limit - host on Releases/R2/Blob)
+public/installers/*.dmg
+public/installers/*.exe
+
+# Runtime local fallback JSON stores (contains live user/payment cache; Vercel uses Upstash Redis)
+data/lms-store.json
+data/cms.json
