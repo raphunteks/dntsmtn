@@ -32,6 +32,12 @@ import {
   RefreshCw,
   Smartphone,
   Edit3,
+  Award,
+  BarChart3,
+  Bell,
+  Flame,
+  Mail,
+  Send,
 } from "lucide-react";
 import { CmsData } from "@/lib/db/schema";
 import { defaultCmsData } from "@/lib/db/default-data";
@@ -50,12 +56,37 @@ import {
   AdminLandingCmsPanel,
   AdminSystemPanel,
   type AdminIntegrationsHealth,
+  type AdminAuditLogEntry,
 } from "@/components/admin/TransactionsAndCmsPanels";
+import { AdminCommunityPanel } from "@/components/admin/AdminCommunityPanel";
 
 interface AdminMemberRow extends UserAccount {
   activeDevicesCount?: number;
   devices?: MemberDevice[];
+  progressPercent?: number;
+  completedLessonsCount?: number;
+  totalLessonsCount?: number;
+  streakDays?: number;
 }
+
+interface DailyRevenuePoint {
+  date: string;
+  label: string;
+  orders: number;
+  netRevenue: number;
+}
+
+interface ModerationCounts {
+  pendingShowcases: number;
+  unansweredQa: number;
+  validCertificates: number;
+}
+
+const DEFAULT_MODERATION_COUNTS: ModerationCounts = {
+  pendingShowcases: 0,
+  unansweredQa: 0,
+  validCertificates: 0,
+};
 
 interface PaymentStatsSummary {
   totalOrders: number;
@@ -83,6 +114,7 @@ const TAB_LABELS: Record<string, string> = {
   "kamus-vfx": "Kamus & VFX",
   updates: "Changelog & Update",
   "admin-members": "Member & Kantor Virtual",
+  community: "Komunitas & Sertifikat",
   transactions: "Transaksi & Kupon",
   "landing-cms": "Landing CMS (Harga & FAQ)",
   system: "Sistem & Integrasi",
@@ -122,7 +154,7 @@ export default function AdminPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  // Active Admin Tab (10-Tab Blueprint)
+  // Active Admin Tab (11-Tab Blueprint)
   const [activeTab, setActiveTab] = useState<string>("beranda");
 
   // Members, Online Learners, Payments & Integrations Health (Upstash Redis / Live APIs)
@@ -130,6 +162,24 @@ export default function AdminPage() {
   const [learners, setLearners] = useState<OnlineLearner[]>([]);
   const [paymentStats, setPaymentStats] = useState<PaymentStatsSummary>(DEFAULT_PAYMENT_STATS);
   const [integrations, setIntegrations] = useState<AdminIntegrationsHealth | null>(null);
+  const [dailyRevenue7d, setDailyRevenue7d] = useState<DailyRevenuePoint[]>([]);
+  const [moderationCounts, setModerationCounts] = useState<ModerationCounts>(DEFAULT_MODERATION_COUNTS);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLogEntry[]>([]);
+  const [avgMemberProgress, setAvgMemberProgress] = useState<number>(0);
+
+  // Broadcast Email Modal State
+  const [showBroadcastModal, setShowBroadcastModal] = useState(false);
+  const [sendingBroadcast, setSendingBroadcast] = useState(false);
+  const [broadcastError, setBroadcastError] = useState<string | null>(null);
+  const [broadcastForm, setBroadcastForm] = useState<{
+    subject: string;
+    body: string;
+    audience: "active" | "all";
+  }>({
+    subject: "",
+    body: "",
+    audience: "active",
+  });
 
   // Member Edit / Reset Sandi / Device Management Modal State
   const [editingMember, setEditingMember] = useState<AdminMemberRow | null>(null);
@@ -192,6 +242,20 @@ export default function AdminPage() {
       const nextUsers: AdminMemberRow[] = memJson.data.users || [];
       setMembers(nextUsers);
       setLearners(memJson.data.learners || []);
+      const avgFromStats = memJson.data.stats?.averageProgressPercent;
+      if (typeof avgFromStats === "number" && Number.isFinite(avgFromStats)) {
+        setAvgMemberProgress(Math.round(avgFromStats));
+      } else {
+        const studentRows = nextUsers.filter((u) => u.role !== "superadmin");
+        const avgFallback =
+          studentRows.length > 0
+            ? Math.round(
+                studentRows.reduce((sum, u) => sum + Number(u.progressPercent || 0), 0) /
+                  studentRows.length
+              )
+            : 0;
+        setAvgMemberProgress(avgFallback);
+      }
       setEditingMember((prev) => {
         if (!prev) return null;
         return nextUsers.find((u) => u.email.toLowerCase() === prev.email.toLowerCase()) || null;
@@ -199,7 +263,7 @@ export default function AdminPage() {
     }
   }, []);
 
-  // Fetch Real Payments KPI & Integration Health
+  // Fetch Real Payments KPI, Analytics, Moderation Counts, Audit Logs & Integration Health
   const fetchAdminPaymentsAndHealth = useCallback(async () => {
     try {
       const payRes = await fetch("/api/admin/payments", { cache: "no-store" });
@@ -220,6 +284,23 @@ export default function AdminPage() {
       const intObj = payJson.data?.integrations ?? payJson.integrations ?? null;
       if (intObj) {
         setIntegrations(intObj as AdminIntegrationsHealth);
+      }
+
+      if (Array.isArray(payJson.data?.dailyRevenue7d)) {
+        setDailyRevenue7d(payJson.data.dailyRevenue7d as DailyRevenuePoint[]);
+      }
+
+      const modObj = payJson.data?.moderationCounts;
+      if (modObj && typeof modObj === "object") {
+        setModerationCounts({
+          pendingShowcases: Number(modObj.pendingShowcases || 0),
+          unansweredQa: Number(modObj.unansweredQa || 0),
+          validCertificates: Number(modObj.validCertificates || 0),
+        });
+      }
+
+      if (Array.isArray(payJson.data?.auditLogs)) {
+        setAuditLogs(payJson.data.auditLogs as AdminAuditLogEntry[]);
       }
     } catch (err) {
       console.error("Gagal memuat status pembayaran & integrasi:", err);
@@ -273,8 +354,23 @@ export default function AdminPage() {
           setCurriculum(curJson.data);
         }
         if (memJson?.ok && memJson.data) {
-          setMembers(memJson.data.users || []);
+          const loadedUsers: AdminMemberRow[] = memJson.data.users || [];
+          setMembers(loadedUsers);
           setLearners(memJson.data.learners || []);
+          const avgFromStats = memJson.data.stats?.averageProgressPercent;
+          if (typeof avgFromStats === "number" && Number.isFinite(avgFromStats)) {
+            setAvgMemberProgress(Math.round(avgFromStats));
+          } else {
+            const studentRows = loadedUsers.filter((u) => u.role !== "superadmin");
+            setAvgMemberProgress(
+              studentRows.length > 0
+                ? Math.round(
+                    studentRows.reduce((sum, u) => sum + Number(u.progressPercent || 0), 0) /
+                      studentRows.length
+                  )
+                : 0
+            );
+          }
         }
         if (payJson?.ok) {
           const statsObj = payJson.data?.stats ?? payJson.stats ?? null;
@@ -290,6 +386,20 @@ export default function AdminPage() {
           const intObj = payJson.data?.integrations ?? payJson.integrations ?? null;
           if (intObj) {
             setIntegrations(intObj as AdminIntegrationsHealth);
+          }
+          if (Array.isArray(payJson.data?.dailyRevenue7d)) {
+            setDailyRevenue7d(payJson.data.dailyRevenue7d as DailyRevenuePoint[]);
+          }
+          const modObj = payJson.data?.moderationCounts;
+          if (modObj && typeof modObj === "object") {
+            setModerationCounts({
+              pendingShowcases: Number(modObj.pendingShowcases || 0),
+              unansweredQa: Number(modObj.unansweredQa || 0),
+              validCertificates: Number(modObj.validCertificates || 0),
+            });
+          }
+          if (Array.isArray(payJson.data?.auditLogs)) {
+            setAuditLogs(payJson.data.auditLogs as AdminAuditLogEntry[]);
           }
         }
       } catch (err) {
@@ -565,6 +675,63 @@ export default function AdminPage() {
     }
   };
 
+  // Broadcast Email to Members Handler
+  const handleSendBroadcastEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBroadcastError(null);
+
+    if (!broadcastForm.subject.trim() || !broadcastForm.body.trim()) {
+      setBroadcastError("Subjek dan pesan pengumuman wajib diisi.");
+      return;
+    }
+
+    setSendingBroadcast(true);
+    try {
+      const res = await fetch("/api/admin/members", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "broadcast_email",
+          subject: broadcastForm.subject.trim(),
+          body: broadcastForm.body.trim(),
+          audience: broadcastForm.audience,
+        }),
+      });
+      const json = await res.json().catch(() => ({ ok: false, message: "Respon server tidak valid." }));
+      if (res.ok && json.ok) {
+        const sentCount =
+          typeof json.sentCount === "number"
+            ? json.sentCount
+            : typeof json.data?.sentCount === "number"
+            ? json.data.sentCount
+            : typeof json.sent === "number"
+            ? json.sent
+            : null;
+        setMessage({
+          type: "success",
+          text:
+            json.message ||
+            (sentCount !== null
+              ? `Broadcast email berhasil dikirim ke ${sentCount} member.`
+              : "Broadcast email berhasil dikirim."),
+        });
+        setBroadcastForm({ subject: "", body: "", audience: "active" });
+        setShowBroadcastModal(false);
+        void fetchAdminPaymentsAndHealth();
+      } else {
+        const errMsg = json.message || "Gagal mengirim broadcast email.";
+        setBroadcastError(errMsg);
+        setMessage({ type: "error", text: errMsg });
+      }
+    } catch {
+      const errMsg = "Terjadi kesalahan jaringan saat mengirim broadcast email.";
+      setBroadcastError(errMsg);
+      setMessage({ type: "error", text: errMsg });
+    } finally {
+      setSendingBroadcast(false);
+    }
+  };
+
   // Logout Handler
   const handleLogout = async () => {
     try {
@@ -639,7 +806,7 @@ export default function AdminPage() {
         fontFamily: "var(--f-body, system-ui, sans-serif)",
       }}
     >
-      {/* COLLAPSIBLE SUPERADMIN SIDEBAR (10-TAB BLUEPRINT) */}
+      {/* COLLAPSIBLE SUPERADMIN SIDEBAR (11-TAB BLUEPRINT) */}
       <AppSidebar
         role="superadmin"
         activeTab={activeTab}
@@ -1001,6 +1168,72 @@ export default function AdminPage() {
                 </div>
               </div>
 
+              {/* ANTREAN MODERASI BANNER */}
+              {(moderationCounts.pendingShowcases > 0 || moderationCounts.unansweredQa > 0) && (
+                <div
+                  style={{
+                    background: "#FEF3C7",
+                    borderRadius: "20px",
+                    border: "2.5px solid #1C2430",
+                    boxShadow: "4px 4px 0px #1C2430",
+                    padding: "16px 22px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    flexWrap: "wrap",
+                    gap: "14px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+                    <div
+                      style={{
+                        width: "40px",
+                        height: "40px",
+                        borderRadius: "12px",
+                        background: "#FFE500",
+                        border: "2px solid #1C2430",
+                        display: "grid",
+                        placeItems: "center",
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Bell style={{ width: "20px", height: "20px", color: "#1C2430" }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: "14.5px", fontWeight: 800, color: "#1C2430" }}>
+                        Antrean Moderasi Komunitas Menunggu Tinjauan
+                      </div>
+                      <div style={{ fontSize: "13px", color: "#78350F", fontWeight: 600, marginTop: "2px" }}>
+                        {moderationCounts.pendingShowcases} karya showcase pending · {moderationCounts.unansweredQa} pertanyaan Q&amp;A lesson belum dijawab
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("community")}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "7px",
+                      background: "#1C2430",
+                      color: "#C3F53C",
+                      border: "2px solid #1C2430",
+                      boxShadow: "3px 3px 0px #C3F53C",
+                      padding: "9px 16px",
+                      borderRadius: "12px",
+                      fontWeight: 800,
+                      fontSize: "13px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <Award style={{ width: "15px", height: "15px" }} />
+                    <span>Buka Komunitas &amp; Sertifikat</span>
+                    <ChevronRight style={{ width: "15px", height: "15px" }} />
+                  </button>
+                </div>
+              )}
+
               {/* 4 REAL LIVE KPI CARDS */}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "16px" }}>
                 {[
@@ -1104,7 +1337,258 @@ export default function AdminPage() {
                 })}
               </div>
 
-              {/* 9-MODULE OPERATIONAL DIRECTORY GRID */}
+              {/* TREN TRANSAKSI & OMZET 7 HARI + RATA-RATA PROGRES MEMBER */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: "16px" }}>
+                {/* 7-BAR DAILY REVENUE CHART */}
+                <div
+                  style={{
+                    background: "#FFFFFF",
+                    borderRadius: "20px",
+                    border: "2.5px solid #1C2430",
+                    boxShadow: "4px 4px 0px #1C2430",
+                    padding: "20px 22px",
+                    display: "grid",
+                    gap: "16px",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <BarChart3 style={{ width: "18px", height: "18px", color: "#1668E8" }} />
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: "15px", color: "#1C2430" }}>
+                          Tren Transaksi &amp; Omzet 7 Hari
+                        </div>
+                        <div style={{ fontSize: "12px", color: "#555F6D" }}>
+                          Omzet bersih harian dari order QRIS SumoPod lunas
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("transactions")}
+                      style={{
+                        background: "#FAF8F5",
+                        color: "#1C2430",
+                        border: "1.5px solid #1C2430",
+                        padding: "4px 10px",
+                        borderRadius: "8px",
+                        fontSize: "11px",
+                        fontWeight: 800,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Lihat Transaksi
+                    </button>
+                  </div>
+
+                  {(() => {
+                    const points: DailyRevenuePoint[] =
+                      dailyRevenue7d.length > 0
+                        ? dailyRevenue7d.slice(-7)
+                        : Array.from({ length: 7 }, (_, i) => {
+                            const d = new Date();
+                            d.setDate(d.getDate() - (6 - i));
+                            return {
+                              date: d.toISOString().slice(0, 10),
+                              label: d.toLocaleDateString("id-ID", { weekday: "short" }),
+                              orders: 0,
+                              netRevenue: 0,
+                            };
+                          });
+                    const maxRev = Math.max(...points.map((pt) => pt.netRevenue), 1);
+                    return (
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))`,
+                          gap: "10px",
+                          alignItems: "end",
+                          height: "150px",
+                          paddingTop: "12px",
+                          paddingBottom: "4px",
+                          borderBottom: "2px solid #1C2430",
+                        }}
+                      >
+                        {points.map((pt) => {
+                          const heightPct = pt.netRevenue > 0 ? Math.max(14, Math.round((pt.netRevenue / maxRev) * 100)) : 8;
+                          return (
+                            <div
+                              key={pt.date}
+                              title={`${pt.label} (${pt.date}): ${pt.orders} order · Rp ${pt.netRevenue.toLocaleString("id-ID")}`}
+                              style={{
+                                display: "flex",
+                                flexDirection: "column",
+                                alignItems: "center",
+                                justifyContent: "flex-end",
+                                height: "100%",
+                                gap: "6px",
+                              }}
+                            >
+                              <span style={{ fontSize: "10.5px", fontWeight: 800, color: "#1C2430", whiteSpace: "nowrap" }}>
+                                {pt.orders > 0 ? `${pt.orders}x` : "0"}
+                              </span>
+                              <div
+                                style={{
+                                  width: "100%",
+                                  maxWidth: "42px",
+                                  height: `${heightPct}%`,
+                                  background: pt.netRevenue > 0 ? "#C3F53C" : "#EBE6DC",
+                                  border: "2px solid #1C2430",
+                                  borderRadius: "8px 8px 3px 3px",
+                                  boxShadow: pt.netRevenue > 0 ? "2px 2px 0px #1C2430" : "none",
+                                  transition: "height 0.25s ease",
+                                }}
+                              />
+                              <span style={{ fontSize: "11px", fontWeight: 700, color: "#555F6D" }}>
+                                {pt.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "12px", color: "#555F6D", flexWrap: "wrap", gap: "8px" }}>
+                    <span>
+                      Total 7 hari:{" "}
+                      <strong style={{ color: "#1C2430" }}>
+                        Rp{" "}
+                        {dailyRevenue7d
+                          .reduce((acc, pt) => acc + Number(pt.netRevenue || 0), 0)
+                          .toLocaleString("id-ID", { maximumFractionDigits: 0 })}
+                      </strong>
+                    </span>
+                    <span>
+                      Order 7 hari:{" "}
+                      <strong style={{ color: "#1C2430" }}>
+                        {dailyRevenue7d.reduce((acc, pt) => acc + Number(pt.orders || 0), 0)} order
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                {/* RATA-RATA PROGRES MEMBER & SERTIFIKAT TERBIT */}
+                <div
+                  style={{
+                    background: "#FFFFFF",
+                    borderRadius: "20px",
+                    border: "2.5px solid #1C2430",
+                    boxShadow: "4px 4px 0px #1C2430",
+                    padding: "20px 22px",
+                    display: "flex",
+                    flexDirection: "column",
+                    justifyContent: "space-between",
+                    gap: "16px",
+                  }}
+                >
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "10px" }}>
+                      <span style={{ fontWeight: 800, fontSize: "15px", color: "#1C2430" }}>
+                        Progres Belajar &amp; Kelulusan Member
+                      </span>
+                      <span
+                        style={{
+                          background: "#C3F53C",
+                          color: "#1C2430",
+                          border: "1.5px solid #1C2430",
+                          borderRadius: "8px",
+                          padding: "2px 8px",
+                          fontSize: "11px",
+                          fontWeight: 800,
+                        }}
+                      >
+                        LMS METRICS
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        background: "#FAF8F5",
+                        border: "2px solid #1C2430",
+                        borderRadius: "14px",
+                        padding: "14px 16px",
+                        display: "grid",
+                        gap: "8px",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px" }}>
+                        <span style={{ fontSize: "12.5px", fontWeight: 800, color: "#555F6D" }}>
+                          Rata-rata Kelulusan Member
+                        </span>
+                        <span style={{ fontSize: "22px", fontWeight: 900, color: "#1C2430" }}>
+                          {avgMemberProgress}%
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          width: "100%",
+                          height: "12px",
+                          borderRadius: "999px",
+                          background: "#EBE6DC",
+                          border: "1.5px solid #1C2430",
+                          overflow: "hidden",
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: `${Math.min(100, Math.max(0, avgMemberProgress))}%`,
+                            height: "100%",
+                            background: "#1668E8",
+                            transition: "width 0.3s ease",
+                          }}
+                        />
+                      </div>
+                      <div style={{ fontSize: "11.5px", color: "#555F6D" }}>
+                        Rata-rata penyelesaian lesson dari seluruh akun member aktif.
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    onClick={() => setActiveTab("community")}
+                    style={{
+                      background: "#EBE6DC",
+                      border: "2px solid #1C2430",
+                      boxShadow: "3px 3px 0px #1C2430",
+                      borderRadius: "14px",
+                      padding: "14px 16px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <div
+                        style={{
+                          width: "38px",
+                          height: "38px",
+                          borderRadius: "10px",
+                          background: "#C3F53C",
+                          border: "1.5px solid #1C2430",
+                          display: "grid",
+                          placeItems: "center",
+                        }}
+                      >
+                        <Award style={{ width: "19px", height: "19px", color: "#1C2430" }} />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "12px", fontWeight: 700, color: "#555F6D" }}>
+                          Sertifikat Terbit (Valid)
+                        </div>
+                        <div style={{ fontSize: "20px", fontWeight: 900, color: "#1C2430" }}>
+                          Sertifikat Terbit: {moderationCounts.validCertificates}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight style={{ width: "18px", height: "18px", color: "#1C2430" }} />
+                  </div>
+                </div>
+              </div>
+
+              {/* 10-MODULE OPERATIONAL DIRECTORY GRID */}
               <div
                 style={{
                   background: "var(--surface, #EBE6DC)",
@@ -1117,10 +1601,10 @@ export default function AdminPage() {
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
                   <div>
                     <h2 style={{ fontSize: "20px", fontWeight: 800, color: "#1C2430" }}>
-                      Direktori Modul Operasional Superadmin (01–09)
+                      Direktori Modul Operasional Superadmin (01–10)
                     </h2>
                     <p style={{ fontSize: "13.5px", color: "#555F6D" }}>
-                      Akses langsung seluruh modul konten LMS, member, transaksi QRIS, landing CMS, dan diagnostik sistem.
+                      Akses langsung seluruh modul konten LMS, member, komunitas &amp; sertifikat, transaksi QRIS, landing CMS, dan diagnostik sistem.
                     </p>
                   </div>
                   <span style={{ fontSize: "11px", fontWeight: 800, color: "#926315", background: "#F5EAD4", padding: "4px 10px", borderRadius: "8px", border: "1px solid #926315" }}>
@@ -1173,21 +1657,29 @@ export default function AdminPage() {
                     {
                       code: "06",
                       title: "Member & Kantor Virtual",
-                      desc: "Pantau kehadiran murid, kelola akun, status lisensi, sandi, dan reset slot HWID device.",
+                      desc: "Pantau kehadiran murid, progres belajar, broadcast email, status lisensi, dan reset slot HWID.",
                       tab: "admin-members",
                       icon: Users,
                       color: "#FFFFFF",
                     },
                     {
                       code: "07",
+                      title: "Komunitas & Sertifikat",
+                      desc: "Moderasi showcase karya member, jawab Q&A lesson, dan kelola registry sertifikat resmi.",
+                      tab: "community",
+                      icon: Award,
+                      color: "#FFFFFF",
+                    },
+                    {
+                      code: "08",
                       title: "Transaksi & Kupon",
-                      desc: "Rekap pembayaran QRIS SumoPod, omzet bersih, serta manajemen kode kupon diskon.",
+                      desc: "Rekap pembayaran QRIS SumoPod, ekspor CSV, omzet bersih, serta manajemen kupon diskon.",
                       tab: "transactions",
                       icon: DollarSign,
                       color: "#FFFFFF",
                     },
                     {
-                      code: "08",
+                      code: "09",
                       title: "Landing CMS (Harga & FAQ)",
                       desc: "Ubah harga normal/promo, badge diskon, dan daftar FAQ landing page utama.",
                       tab: "landing-cms",
@@ -1195,9 +1687,9 @@ export default function AdminPage() {
                       color: "#FFFFFF",
                     },
                     {
-                      code: "09",
+                      code: "10",
                       title: "Sistem & Integrasi",
-                      desc: "Cek kesehatan live Upstash Redis, SumoPod Webhook, Turnstile, SMTP, dan tema panel.",
+                      desc: "Cek kesehatan live Upstash Redis, SumoPod Webhook, Turnstile, SMTP, audit log, dan tema.",
                       tab: "system",
                       icon: Settings,
                       color: "#FFFFFF",
@@ -1658,6 +2150,30 @@ export default function AdminPage() {
                   </div>
 
                   <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBroadcastError(null);
+                        setShowBroadcastModal(true);
+                      }}
+                      style={{
+                        padding: "6px 12px",
+                        borderRadius: "10px",
+                        border: "2px solid #1C2430",
+                        background: "#1668E8",
+                        color: "#FFFFFF",
+                        boxShadow: "2px 2px 0px #1C2430",
+                        fontSize: "12px",
+                        fontWeight: 800,
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "6px",
+                      }}
+                    >
+                      <Mail style={{ width: "13px", height: "13px" }} />
+                      <span>Broadcast Email</span>
+                    </button>
                     <span style={{ fontSize: "12px", background: "#DCFCE7", color: "#166534", padding: "4px 10px", borderRadius: "8px", fontWeight: 700, border: "1px solid #166534" }}>
                       {activeLicensesCount} Lisensi Aktif
                     </span>
@@ -1672,6 +2188,7 @@ export default function AdminPage() {
                         <th style={{ padding: "12px 16px", fontWeight: 800 }}>Email Terdaftar</th>
                         <th style={{ padding: "12px 16px", fontWeight: 800 }}>Role</th>
                         <th style={{ padding: "12px 16px", fontWeight: 800 }}>Status Lisensi</th>
+                        <th style={{ padding: "12px 16px", fontWeight: 800 }}>Progres &amp; Streak</th>
                         <th style={{ padding: "12px 16px", fontWeight: 800 }}>Device HWID</th>
                         <th style={{ padding: "12px 16px", fontWeight: 800 }}>Pembayaran</th>
                         <th style={{ padding: "12px 16px", fontWeight: 800 }}>Registrasi</th>
@@ -1681,7 +2198,7 @@ export default function AdminPage() {
                     <tbody>
                       {members.length === 0 ? (
                         <tr>
-                          <td colSpan={8} style={{ padding: "28px", textAlign: "center", color: "#6B7280" }}>
+                          <td colSpan={9} style={{ padding: "28px", textAlign: "center", color: "#6B7280" }}>
                             Belum ada akun member terdaftar.
                           </td>
                         </tr>
@@ -1731,6 +2248,40 @@ export default function AdminPage() {
                                 >
                                   {m.licenseStatus === "active" ? "AKTIF" : m.licenseStatus === "suspended" ? "SUSPENDED" : "MENUNGGU BAYAR"}
                                 </span>
+                              </td>
+                              <td style={{ padding: "14px 16px", minWidth: "155px" }}>
+                                <div style={{ display: "grid", gap: "5px" }}>
+                                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: "12px", fontWeight: 800, color: "#1C2430" }}>
+                                    <span>{Math.min(100, Math.max(0, Math.round(m.progressPercent ?? 0)))}%</span>
+                                    <span style={{ display: "inline-flex", alignItems: "center", gap: "3px", color: "#B45309", fontSize: "11.5px" }}>
+                                      <Flame style={{ width: "12px", height: "12px" }} />
+                                      {m.streakDays ?? 0}h streak
+                                    </span>
+                                  </div>
+                                  <div
+                                    style={{
+                                      width: "100%",
+                                      height: "8px",
+                                      borderRadius: "999px",
+                                      background: "#EBE6DC",
+                                      border: "1.5px solid #1C2430",
+                                      overflow: "hidden",
+                                    }}
+                                  >
+                                    <div
+                                      style={{
+                                        width: `${Math.min(100, Math.max(0, Math.round(m.progressPercent ?? 0)))}%`,
+                                        height: "100%",
+                                        background: "#C3F53C",
+                                      }}
+                                    />
+                                  </div>
+                                  {typeof m.completedLessonsCount === "number" && typeof m.totalLessonsCount === "number" && (
+                                    <div style={{ fontSize: "11px", color: "#6B7280", fontWeight: 600 }}>
+                                      {m.completedLessonsCount}/{m.totalLessonsCount} lesson
+                                    </div>
+                                  )}
+                                </div>
                               </td>
                               <td style={{ padding: "14px 16px", minWidth: "200px" }}>
                                 <div style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "12px", fontWeight: 800, color: deviceCount >= 2 ? "#92400E" : "#1C2430" }}>
@@ -2292,16 +2843,195 @@ export default function AdminPage() {
                   </div>
                 </div>
               )}
+              {/* BROADCAST EMAIL MODAL */}
+              {showBroadcastModal && (
+                <div
+                  style={{
+                    position: "fixed",
+                    inset: 0,
+                    background: "rgba(0,0,0,0.6)",
+                    zIndex: 9999,
+                    display: "grid",
+                    placeItems: "center",
+                    padding: "20px",
+                  }}
+                  onClick={() => setShowBroadcastModal(false)}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                      background: "#FAF8F5",
+                      borderRadius: "20px",
+                      border: "3px solid #1C2430",
+                      boxShadow: "6px 6px 0px #1C2430",
+                      padding: "24px",
+                      width: "100%",
+                      maxWidth: "520px",
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
+                      <h3 style={{ fontSize: "20px", fontWeight: 800, color: "#1C2430", margin: 0, display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                        <Mail style={{ width: "18px", height: "18px", color: "#1668E8" }} />
+                        Broadcast Email ke Member
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setShowBroadcastModal(false)}
+                        style={{ background: "none", border: "none", cursor: "pointer", color: "#1C2430" }}
+                      >
+                        <X style={{ width: "18px", height: "18px" }} />
+                      </button>
+                    </div>
+                    <p style={{ fontSize: "13px", color: "#555F6D", marginBottom: "16px" }}>
+                      Kirim pengumuman penting, pembaruan modul, atau informasi event secara massal via SMTP terhubung.
+                    </p>
+
+                    <form onSubmit={handleSendBroadcastEmail} style={{ display: "grid", gap: "12px" }}>
+                      {broadcastError && (
+                        <div
+                          style={{
+                            padding: "10px 12px",
+                            borderRadius: "10px",
+                            border: "1.5px solid #EF4444",
+                            background: "#FEE2E2",
+                            color: "#991B1B",
+                            fontSize: "12.5px",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {broadcastError}
+                        </div>
+                      )}
+
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: 800, marginBottom: "5px" }}>
+                          Target Penerima
+                        </label>
+                        <select
+                          value={broadcastForm.audience}
+                          onChange={(e) =>
+                            setBroadcastForm({
+                              ...broadcastForm,
+                              audience: e.target.value === "all" ? "all" : "active",
+                            })
+                          }
+                          style={{
+                            width: "100%",
+                            padding: "9px 12px",
+                            borderRadius: "10px",
+                            border: "2px solid #1C2430",
+                            fontSize: "13.5px",
+                            fontWeight: 700,
+                            background: "#FFFFFF",
+                            color: "#1C2430",
+                          }}
+                        >
+                          <option value="active">Member Aktif ({activeLicensesCount} akun)</option>
+                          <option value="all">Semua Member ({members.length} akun)</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: 800, marginBottom: "5px" }}>
+                          Subjek
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={broadcastForm.subject}
+                          onChange={(e) => setBroadcastForm({ ...broadcastForm, subject: e.target.value })}
+                          placeholder="Contoh: Update Modul 8 & Preset VFX Baru Sudah Rilis"
+                          style={{
+                            width: "100%",
+                            padding: "9px 12px",
+                            borderRadius: "10px",
+                            border: "2px solid #1C2430",
+                            fontSize: "13.5px",
+                            background: "#FFFFFF",
+                          }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: "block", fontSize: "12px", fontWeight: 800, marginBottom: "5px" }}>
+                          Pesan Pengumuman
+                        </label>
+                        <textarea
+                          rows={5}
+                          required
+                          value={broadcastForm.body}
+                          onChange={(e) => setBroadcastForm({ ...broadcastForm, body: e.target.value })}
+                          placeholder="Tulis isi pengumuman yang akan dikirim ke email member..."
+                          style={{
+                            width: "100%",
+                            padding: "9px 12px",
+                            borderRadius: "10px",
+                            border: "2px solid #1C2430",
+                            fontSize: "13.5px",
+                            background: "#FFFFFF",
+                            resize: "vertical",
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ display: "flex", gap: "10px", justifyContent: "flex-end", marginTop: "6px" }}>
+                        <button
+                          type="button"
+                          onClick={() => setShowBroadcastModal(false)}
+                          style={{
+                            padding: "8px 16px",
+                            borderRadius: "10px",
+                            border: "2px solid #1C2430",
+                            background: "#FFFFFF",
+                            fontWeight: 700,
+                            fontSize: "13px",
+                            cursor: "pointer",
+                          }}
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={sendingBroadcast}
+                          style={{
+                            padding: "8px 16px",
+                            borderRadius: "10px",
+                            border: "2px solid #1C2430",
+                            background: "#C3F53C",
+                            color: "#1C2430",
+                            fontWeight: 800,
+                            fontSize: "13px",
+                            boxShadow: "2px 2px 0px #1C2430",
+                            cursor: sendingBroadcast ? "not-allowed" : "pointer",
+                            opacity: sendingBroadcast ? 0.65 : 1,
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                          }}
+                        >
+                          <Send style={{ width: "14px", height: "14px" }} />
+                          <span>{sendingBroadcast ? "Mengirim..." : "Kirim Broadcast"}</span>
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
           {/* ========================================================= */}
-          {/* TAB 8: TRANSAKSI & KUPON                                  */}
+          {/* TAB 8: KOMUNITAS, Q&A & REGISTRY SERTIFIKAT               */}
+          {/* ========================================================= */}
+          {activeTab === "community" && <AdminCommunityPanel onNotify={setMessage} />}
+
+          {/* ========================================================= */}
+          {/* TAB 9: TRANSAKSI & KUPON                                  */}
           {/* ========================================================= */}
           {activeTab === "transactions" && <AdminTransactionsCouponsPanel onNotify={setMessage} />}
 
           {/* ========================================================= */}
-          {/* TAB 9: LANDING CMS (HARGA & FAQ)                          */}
+          {/* TAB 10: LANDING CMS (HARGA & FAQ)                         */}
           {/* ========================================================= */}
           {activeTab === "landing-cms" && (
             <AdminLandingCmsPanel
@@ -2314,11 +3044,12 @@ export default function AdminPage() {
           )}
 
           {/* ========================================================= */}
-          {/* TAB 10: SISTEM & INTEGRASI                                */}
+          {/* TAB 11: SISTEM & INTEGRASI                                */}
           {/* ========================================================= */}
           {activeTab === "system" && (
             <AdminSystemPanel
               integrations={integrations}
+              auditLogs={auditLogs}
               sessionEmail={sessionUser?.email}
               theme={theme}
               setTheme={setTheme}
@@ -2329,7 +3060,7 @@ export default function AdminPage() {
       </div>
 
       {/* ========================================================= */}
-      {/* CMD+K COMMAND PALETTE MODAL (10 REAL TABS + LESSONS)      */}
+      {/* CMD+K COMMAND PALETTE MODAL (11 REAL TABS + LESSONS)      */}
       {/* ========================================================= */}
       {showCmdK && (
         <div
@@ -2410,19 +3141,20 @@ export default function AdminPage() {
             {/* RESULTS LIST */}
             <div style={{ maxHeight: "380px", overflowY: "auto", padding: "12px" }}>
               <div style={{ fontSize: "11px", fontWeight: 800, color: "#6B7280", textTransform: "uppercase", padding: "6px 10px", letterSpacing: "0.05em" }}>
-                Menu Superadmin (10 Tab)
+                Menu Superadmin (11 Tab)
               </div>
               {[
-                { id: "beranda", name: "Beranda (Control Center)", icon: Home, desc: "Ringkasan KPI live, transaksi, member & status integrasi" },
+                { id: "beranda", name: "Beranda (Control Center)", icon: Home, desc: "Ringkasan KPI live, tren 7 hari, moderasi & status integrasi" },
                 { id: "curriculum", name: "Kurikulum & Video", icon: Layers, desc: "Kelola modul & tautan YouTube seluruh lesson LMS" },
                 { id: "styles", name: "88 Styles Lab", icon: Palette, desc: "CRUD katalog gaya visual untuk Member LMS" },
                 { id: "prompts", name: "Prompts Vault", icon: Terminal, desc: "CRUD pustaka prompt produksi motion" },
                 { id: "kamus-vfx", name: "Kamus & VFX", icon: BookA, desc: "CRUD glosarium motion physics & daftar efek VFX" },
                 { id: "updates", name: "Changelog & Update", icon: History, desc: "Publikasikan catatan rilis live ke Member LMS" },
-                { id: "admin-members", name: "Member & Kantor Virtual", icon: Users, desc: "Direktori murid, kantor virtual 2D & reset HWID device" },
-                { id: "transactions", name: "Transaksi & Kupon", icon: DollarSign, desc: "Log pembayaran QRIS SumoPod & kupon diskon" },
+                { id: "admin-members", name: "Member & Kantor Virtual", icon: Users, desc: "Direktori murid, progres, broadcast email, kantor virtual & HWID" },
+                { id: "community", name: "Komunitas & Sertifikat", icon: Award, desc: "Moderasi showcase karya, balas Q&A lesson & registry sertifikat" },
+                { id: "transactions", name: "Transaksi & Kupon", icon: DollarSign, desc: "Log pembayaran QRIS SumoPod, ekspor CSV & kupon diskon" },
                 { id: "landing-cms", name: "Landing CMS (Harga & FAQ)", icon: Tag, desc: "Ubah harga normal/promo, badge & FAQ landing page" },
-                { id: "system", name: "Sistem & Integrasi", icon: Settings, desc: "Status Redis, SumoPod, Turnstile, SMTP & tema" },
+                { id: "system", name: "Sistem & Integrasi", icon: Settings, desc: "Status Redis, SumoPod, Turnstile, SMTP, audit log & tema" },
               ]
                 .filter(
                   (item) =>

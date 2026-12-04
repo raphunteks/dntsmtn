@@ -21,10 +21,11 @@ test.describe("10-Tab Superadmin <-> Member LMS Live Sync E2E", () => {
       ["Kamus & VFX", "Kamus Motion"],
       ["Changelog & Update", "Riwayat Rilis & Pembaruan"],
       ["Member & Kantor Virtual", "Member, Kantor Virtual & Device HWID"],
+      ["Komunitas & Sertifikat", "Komunitas, Q&A & Registry Sertifikat"],
       ["Transaksi & Kupon", "Transaksi QRIS SumoPod"],
       ["Landing CMS (Harga & FAQ)", "Paket & Diskon Landing Page"],
-      ["Sistem & Integrasi", "Upstash Redis"],
-      ["Beranda", "DentsWeb Studio"],
+      ["Sistem & Integrasi", "Audit Log Aktivitas Superadmin"],
+      ["Beranda", "Tren Transaksi"],
     ];
 
     for (const [label, expectedText] of tabChecks) {

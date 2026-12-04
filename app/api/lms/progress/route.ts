@@ -45,6 +45,11 @@ const ProgressActionSchema = z.discriminatedUnion("action", [
     action: z.literal("mark_updates_seen"),
     updateId: z.string().trim().min(1, "ID pembaruan wajib diisi.").max(100),
   }),
+  z.object({
+    action: z.literal("save_lesson_note"),
+    lessonId: z.string().trim().min(1, "ID materi wajib diisi.").max(80),
+    note: z.string().max(4000, "Catatan terlalu panjang (maks 4000 karakter)."),
+  }),
 ]);
 
 export async function GET() {
@@ -195,6 +200,19 @@ export async function POST(req: Request) {
         const res = await updateMemberProgress(email, {
           lastSeenUpdateId: payload.updateId,
         });
+        return NextResponse.json({ ok: true, data: res });
+      }
+
+      case "save_lesson_note": {
+        const lessonNotes = {
+          ...(current.lessonNotes || {}),
+          [payload.lessonId]: payload.note,
+        };
+        const res = await updateMemberProgress(
+          email,
+          { lessonNotes },
+          Boolean(payload.note.trim())
+        );
         return NextResponse.json({ ok: true, data: res });
       }
     }

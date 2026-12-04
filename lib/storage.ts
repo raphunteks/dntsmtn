@@ -35,6 +35,43 @@ export interface CertificateRecord {
   status: "valid" | "revoked";
 }
 
+export interface ShowcaseItem {
+  id: string;
+  email: string;
+  authorName: string;
+  title: string;
+  platform: "YouTube" | "TikTok" | "Instagram" | "Lainnya";
+  videoUrl: string;
+  styleUsed: string;
+  description: string;
+  status: "pending" | "approved" | "rejected";
+  pinned?: boolean;
+  likes: string[];
+  createdAt: string;
+}
+
+export interface LessonQaItem {
+  id: string;
+  lessonId: string;
+  lessonTitle: string;
+  email: string;
+  authorName: string;
+  question: string;
+  reply?: string;
+  repliedBy?: string;
+  repliedAt?: string;
+  createdAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actorEmail: string;
+  action: string;
+  target: string;
+  detail: string;
+  createdAt: string;
+}
+
 export interface MemberProgress {
   email: string;
   name: string;
@@ -47,6 +84,7 @@ export interface MemberProgress {
   favoritePrompts?: string[];
   favoriteStyles?: string[];
   savedPrompts?: SavedPromptItem[];
+  lessonNotes?: Record<string, string>;
   activityLog?: Record<string, number>;
   lastSeenUpdateId?: string;
 }
@@ -160,6 +198,9 @@ interface LmsStoreData {
   certificates?: Record<string, CertificateRecord>;
   certificatesByEmail?: Record<string, string>;
   magicTokens?: Record<string, { email: string; expiresAt: number }>;
+  showcases?: ShowcaseItem[];
+  lessonQa?: LessonQaItem[];
+  auditLogs?: AuditLogEntry[];
 }
 
 const LOCAL_STORE_FILE = path.join(process.cwd(), "data", "lms-store.json");
@@ -469,6 +510,8 @@ function normalizeMemberProgress(
 ): MemberProgress {
   const activityLog: Record<string, number> =
     raw.activityLog && typeof raw.activityLog === "object" ? { ...raw.activityLog } : {};
+  const lessonNotes: Record<string, string> =
+    raw.lessonNotes && typeof raw.lessonNotes === "object" ? { ...raw.lessonNotes } : {};
 
   return {
     ...raw,
@@ -479,6 +522,7 @@ function normalizeMemberProgress(
     favoritePrompts: Array.isArray(raw.favoritePrompts) ? raw.favoritePrompts : [],
     favoriteStyles: Array.isArray(raw.favoriteStyles) ? raw.favoriteStyles : [],
     savedPrompts: Array.isArray(raw.savedPrompts) ? raw.savedPrompts : [],
+    lessonNotes,
     activityLog,
     activityDays: buildLast7ActivityDays(activityLog),
   };
@@ -514,6 +558,7 @@ export async function getMemberProgress(email: string): Promise<MemberProgress> 
     favoritePrompts: [],
     favoriteStyles: [],
     savedPrompts: [],
+    lessonNotes: {},
     activityLog: {},
     activityDays: buildLast7ActivityDays({}),
   };
@@ -550,6 +595,7 @@ export async function updateMemberProgress(
     favoritePrompts: updates.favoritePrompts ?? current.favoritePrompts ?? [],
     favoriteStyles: updates.favoriteStyles ?? current.favoriteStyles ?? [],
     savedPrompts: updates.savedPrompts ?? current.savedPrompts ?? [],
+    lessonNotes: updates.lessonNotes ?? current.lessonNotes ?? {},
     activityLog: prunedActivityLog,
     activityDays: buildLast7ActivityDays(prunedActivityLog),
   };
@@ -1291,13 +1337,30 @@ async function persistCertificate(certificate: CertificateRecord): Promise<void>
       redis.set(REDIS_KEYS.CERTIFICATE(cleanCode), certificate),
       redis.set(REDIS_KEYS.CERTIFICATE_BY_EMAIL(cleanEmail), cleanCode),
     ]);
+    try {
+      const existingIndex = await redis.get<string[]>(REDIS_KEYS.CERTIFICATE_INDEX);
+      const currentCodes = Array.isArray(existingIndex) ? existingIndex : [];
+      const nextIndex = [
+        cleanCode,
+        ...currentCodes
+          .filter((c) => typeof c === "string" && c.trim().toUpperCase() !== cleanCode)
+          .map((c) => c.trim().toUpperCase()),
+      ].slice(0, 500);
+      await redis.set(REDIS_KEYS.CERTIFICATE_INDEX, nextIndex);
+    } catch (indexErr) {
+      console.warn(
+        "Upstash Redis persistCertificate index update warning:",
+        indexErr instanceof Error ? indexErr.message : indexErr
+      );
+    }
   } catch (err) {
     console.warn("Upstash Redis persistCertificate fallback:", err instanceof Error ? err.message : err);
   }
 }
 
 export async function issueOrGetCertificate(
-  email: string
+  email: string,
+  options?: { forceOverride?: boolean }
 ): Promise<
   | { ok: true; certificate: CertificateRecord; completed: number; total: number }
   | { ok: false; reason: string; completed: number; total: number }
@@ -1314,7 +1377,7 @@ export async function issueOrGetCertificate(
     allLessonSet.has(id)
   ).length;
 
-  if (total === 0 || completed < total) {
+  if (!options?.forceOverride && (total === 0 || completed < total)) {
     return {
       ok: false,
       reason: `Selesaikan seluruh ${total} materi kelas (saat ini ${completed}/${total}) untuk menerbitkan sertifikat resmi.`,
@@ -1361,6 +1424,104 @@ export async function issueOrGetCertificate(
 
   await persistCertificate(certificate);
   return { ok: true, certificate, completed, total };
+}
+
+export async function getAllCertificates(): Promise<CertificateRecord[]> {
+  const byCode = new Map<string, CertificateRecord>();
+
+  const local = readLocalStore();
+  if (local.certificates) {
+    for (const record of Object.values(local.certificates)) {
+      if (record && record.code) {
+        byCode.set(record.code.toUpperCase().trim(), record);
+      }
+    }
+  }
+
+  if (isRedisConfigured()) {
+    const keySet = new Set<string>();
+
+    try {
+      const indexedCodes = await redis.get<string[]>(REDIS_KEYS.CERTIFICATE_INDEX);
+      if (Array.isArray(indexedCodes)) {
+        for (const code of indexedCodes) {
+          if (typeof code === "string" && code.trim()) {
+            keySet.add(REDIS_KEYS.CERTIFICATE(code.trim()));
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(
+        "Upstash Redis getAllCertificates index read failed:",
+        err instanceof Error ? err.message : err
+      );
+    }
+
+    try {
+      const discoveredKeys = await redis.keys("dentsweb:certificate:DWM-CERT-*");
+      if (Array.isArray(discoveredKeys)) {
+        for (const key of discoveredKeys.slice(0, 500)) {
+          if (
+            typeof key === "string" &&
+            key !== REDIS_KEYS.CERTIFICATE_INDEX &&
+            !key.startsWith("dentsweb:certificate:email:")
+          ) {
+            keySet.add(key);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(
+        "Upstash Redis getAllCertificates keys scan failed:",
+        err instanceof Error ? err.message : err
+      );
+    }
+
+    const keys = Array.from(keySet);
+    if (keys.length > 0) {
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+        const chunk = keys.slice(i, i + CHUNK_SIZE);
+        try {
+          const records = await redis.mget<(CertificateRecord | null)[]>(...chunk);
+          if (Array.isArray(records)) {
+            for (const record of records) {
+              if (record && record.code) {
+                byCode.set(record.code.toUpperCase().trim(), record);
+              }
+            }
+          }
+        } catch (err) {
+          console.warn(
+            "Upstash Redis getAllCertificates mget failed:",
+            err instanceof Error ? err.message : err
+          );
+        }
+      }
+    }
+  }
+
+  return Array.from(byCode.values()).sort((a, b) => {
+    const timeA = Date.parse(a.issuedAt || "") || 0;
+    const timeB = Date.parse(b.issuedAt || "") || 0;
+    if (timeB !== timeA) return timeB - timeA;
+    return (b.issuedAt || "").localeCompare(a.issuedAt || "");
+  });
+}
+
+export async function updateCertificateStatus(
+  code: string,
+  status: "valid" | "revoked"
+): Promise<CertificateRecord | null> {
+  const existing = await getCertificateByCode(code);
+  if (!existing) return null;
+
+  const updated: CertificateRecord = {
+    ...existing,
+    status,
+  };
+  await persistCertificate(updated);
+  return updated;
 }
 
 // ============================================================================
@@ -1421,4 +1582,108 @@ export async function consumeMagicLinkToken(rawToken: string): Promise<string | 
   }
 
   return record.email.toLowerCase().trim();
+}
+
+// ============================================================================
+// 15. COMMUNITY SHOWCASE
+// ============================================================================
+export async function getAllShowcases(): Promise<ShowcaseItem[]> {
+  try {
+    const remote = await redis.get<ShowcaseItem[]>(REDIS_KEYS.SHOWCASE);
+    if (remote && Array.isArray(remote)) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getAllShowcases fallback:", err instanceof Error ? err.message : err);
+  }
+  const local = readLocalStore();
+  return Array.isArray(local.showcases) ? local.showcases : [];
+}
+
+export async function saveShowcases(items: ShowcaseItem[]): Promise<boolean> {
+  const local = readLocalStore();
+  local.showcases = items;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.SHOWCASE, items);
+  } catch (err) {
+    console.warn("Upstash Redis saveShowcases failed:", err instanceof Error ? err.message : err);
+  }
+  return true;
+}
+
+// ============================================================================
+// 16. LESSON Q&A
+// ============================================================================
+export async function getAllLessonQa(): Promise<LessonQaItem[]> {
+  try {
+    const remote = await redis.get<LessonQaItem[]>(REDIS_KEYS.LESSON_QA);
+    if (remote && Array.isArray(remote)) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getAllLessonQa fallback:", err instanceof Error ? err.message : err);
+  }
+  const local = readLocalStore();
+  return Array.isArray(local.lessonQa) ? local.lessonQa : [];
+}
+
+export async function saveLessonQa(items: LessonQaItem[]): Promise<boolean> {
+  const local = readLocalStore();
+  local.lessonQa = items;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.LESSON_QA, items);
+  } catch (err) {
+    console.warn("Upstash Redis saveLessonQa failed:", err instanceof Error ? err.message : err);
+  }
+  return true;
+}
+
+// ============================================================================
+// 17. SUPERADMIN AUDIT LOGS
+// ============================================================================
+export async function getAuditLogs(limit = 50): Promise<AuditLogEntry[]> {
+  const safeLimit = Math.max(1, Math.min(150, Math.floor(limit) || 50));
+  try {
+    const remote = await redis.get<AuditLogEntry[]>(REDIS_KEYS.AUDIT_LOGS);
+    if (remote && Array.isArray(remote)) {
+      return remote.slice(0, safeLimit);
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getAuditLogs fallback:", err instanceof Error ? err.message : err);
+  }
+  const local = readLocalStore();
+  return Array.isArray(local.auditLogs) ? local.auditLogs.slice(0, safeLimit) : [];
+}
+
+export async function appendAuditLog(
+  entry: Omit<AuditLogEntry, "id" | "createdAt">
+): Promise<void> {
+  try {
+    const existing = await getAuditLogs(150);
+    const nextEntry: AuditLogEntry = {
+      id: `audit-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+      actorEmail: (entry.actorEmail || "system").toLowerCase().trim(),
+      action: entry.action,
+      target: entry.target,
+      detail: entry.detail,
+      createdAt: new Date().toISOString(),
+    };
+    const updated = [nextEntry, ...existing].slice(0, 150);
+
+    const local = readLocalStore();
+    local.auditLogs = updated;
+    writeLocalStore(local);
+
+    try {
+      await redis.set(REDIS_KEYS.AUDIT_LOGS, updated);
+    } catch (err) {
+      console.warn("Upstash Redis appendAuditLog warning:", err instanceof Error ? err.message : err);
+    }
+  } catch (err) {
+    console.warn("appendAuditLog failed:", err instanceof Error ? err.message : err);
+  }
 }

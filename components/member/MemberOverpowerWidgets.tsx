@@ -75,6 +75,7 @@ const MEMBER_QUICK_TABS: { id: string; label: string; subtitle: string }[] = [
   { id: "prompts", label: "56 Prompts Vault", subtitle: "Koleksi prompt siap pakai + pengisian variabel instan" },
   { id: "styles", label: "88 Styles Lab", subtitle: "Katalog preset gaya visual 3D, analog, anime, editorial" },
   { id: "efek", label: "51 VFX Pustaka", subtitle: "Preset efek visual dan sound effect video pendek" },
+  { id: "showcase", label: "Showcase Karya", subtitle: "Galeri karya video member & komunitas" },
   { id: "unduh", label: "Download Skill", subtitle: "Panduan instalasi 3 langkah & install prompt terbaru" },
   { id: "updates", label: "Changelog & Update", subtitle: "Riwayat rilis fitur, modul, dan pembaruan engine" },
   { id: "akun", label: "Akun Saya", subtitle: "Profil member, sertifikat resmi, kata sandi, dan HWID" },

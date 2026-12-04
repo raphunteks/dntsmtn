@@ -72,6 +72,10 @@ import {
   MemberMobileBottomNav,
   MemberSmartDashboard,
 } from "@/components/member/MemberOverpowerWidgets";
+import {
+  MemberLessonNotesAndQa,
+  MemberShowcaseTab,
+} from "@/components/member/MemberCommunityWidgets";
 import type { SavedPromptItem } from "@/lib/storage";
 import type { ModuleItem, LessonItem, PromptItem, StyleItem, KamusItem, EffectItem, UpdateItem } from "@/data/lms-data";
 import { lmsModules, lmsPrompts, lmsStyles, lmsKamus, lmsEffects, lmsUpdates } from "@/data/lms-data";
@@ -99,6 +103,20 @@ function interpolatePromptText(text: string, values?: Record<string, string>): s
     return val ? val : full;
   });
 }
+
+const MEMBER_TAB_TITLES: Record<string, string> = {
+  beranda: "Beranda",
+  kelas: "Kurikulum & Materi",
+  kamus: "Kamus Motion",
+  racik: "Racik Studio",
+  prompts: "56 Prompts Vault",
+  styles: "88 Styles Lab",
+  efek: "51 VFX Pustaka",
+  showcase: "Showcase Karya",
+  unduh: "Download Skill",
+  updates: "Changelog & Update",
+  akun: "Akun Saya",
+};
 
 export default function MemberLmsPage() {
   const router = useRouter();
@@ -140,6 +158,21 @@ export default function MemberLmsPage() {
   const [showOnlyFavStyles, setShowOnlyFavStyles] = useState(false);
   const [savingCustomPrompt, setSavingCustomPrompt] = useState(false);
   const [customPromptTitle, setCustomPromptTitle] = useState("");
+  const [lessonNotes, setLessonNotes] = useState<Record<string, string>>({});
+  const [stylesSubTab, setStylesSubTab] = useState<"resep" | "galeri" | "cerita">("galeri");
+  const [styleSearchQuery, setStyleSearchQuery] = useState("");
+  const [resepStyleId, setResepStyleId] = useState("");
+  const [resepTopic, setResepTopic] = useState("Peluncuran produk digital AI dengan visual dinamis");
+  const [resepDuration, setResepDuration] = useState<"15s" | "30s" | "60s">("30s");
+  const [resepRatio, setResepRatio] = useState<"9:16" | "16:9" | "1:1">("9:16");
+  const [storyTitle, setStoryTitle] = useState("Dari Ide Mentah Jadi Video Motion Profesional");
+  const [storyStyle, setStoryStyle] = useState("3D Isometric Clean");
+  const [storySubject, setStorySubject] = useState("Kreator muda di ruang studio modern dengan layar kode & timeline");
+  const [storyScene1, setStoryScene1] = useState("Hook cepat: tantangan membuat animasi manual yang memakan waktu berhari-hari");
+  const [storyScene2, setStoryScene2] = useState("Proses: mengetik 1 kalimat formula di DentsWeb Motion dengan beat-sync otomatis");
+  const [storyScene3, setStoryScene3] = useState("Klimaks: transisi spring physics 60fps menampilkan hasil video motion tajam & estetik");
+  const [storyScene4, setStoryScene4] = useState("Penutup: tampilkan logo brand dan ajakan mulai produksi karya pertamamu sekarang");
+  const [savingStoryboard, setSavingStoryboard] = useState(false);
   const [certificate, setCertificate] = useState<OfficialCertificateData | null>(null);
   const [certEligible, setCertEligible] = useState(false);
   const [certLoading, setCertLoading] = useState(true);
@@ -260,6 +293,11 @@ export default function MemberLmsPage() {
                 : {}
             );
             setLastSeenUpdateId(typeof lmsJson.data.progress.lastSeenUpdateId === "string" ? lmsJson.data.progress.lastSeenUpdateId : "");
+            setLessonNotes(
+              lmsJson.data.progress.lessonNotes && typeof lmsJson.data.progress.lessonNotes === "object"
+                ? lmsJson.data.progress.lessonNotes
+                : {}
+            );
           }
           if (lmsJson.data.user) {
             if (lmsJson.data.user.email) setUserEmail(lmsJson.data.user.email);
@@ -632,6 +670,37 @@ export default function MemberLmsPage() {
     }
   };
 
+  // Save Storyboard Prompt to My Library (Redis)
+  const handleSaveStoryboardPrompt = async (content: string) => {
+    const title = `Storyboard: ${storyTitle.trim() || "Cerita 4 Adegan"}`;
+    setSavingStoryboard(true);
+    try {
+      const res = await fetch("/api/lms/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save_custom_prompt",
+          title,
+          stage: `Storyboard · ${storyStyle}`,
+          content,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && json.data) {
+        if (Array.isArray(json.data.savedPrompts)) setSavedPrompts(json.data.savedPrompts);
+        if (Array.isArray(json.data.activityDays)) setActivityDays(json.data.activityDays);
+        if (json.data.activityLog) setActivityLog(json.data.activityLog);
+        showToast("Storyboard berhasil disimpan ke My Library!");
+      } else {
+        showToast(json?.message || "Gagal menyimpan storyboard ke My Library.");
+      }
+    } catch {
+      showToast("Terjadi kesalahan jaringan saat menyimpan storyboard.");
+    } finally {
+      setSavingStoryboard(false);
+    }
+  };
+
   // Delete Custom Saved Prompt from My Library
   const handleDeleteCustomPrompt = async (id: string) => {
     const previous = savedPrompts;
@@ -943,7 +1012,7 @@ aturan:
                 className="whitespace-nowrap"
                 style={{ fontSize: "16px", fontWeight: 800, color: "var(--ink, #1C2430)", lineHeight: 1.2 }}
               >
-                DentsWeb Motion · Studio Member LMS
+                DentsWeb Motion · {MEMBER_TAB_TITLES[activeTab] || "Studio Member LMS"}
               </span>
               <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted, #6B7280)" }}>
                 Platform Belajar &amp; Generator Prompt Motion AI
@@ -1496,6 +1565,16 @@ aturan:
                       </div>
                     </div>
                   </div>
+
+                  {/* CATATAN PRIBADI & Q&A PER LESSON */}
+                  <MemberLessonNotesAndQa
+                    lessonId={activeLesson.id}
+                    lessonTitle={`${activeLesson.code} ${activeLesson.title}`}
+                    initialNote={lessonNotes[activeLesson.id] || ""}
+                    onNoteSaved={(id, note) =>
+                      setLessonNotes((prev) => ({ ...prev, [id]: note }))
+                    }
+                  />
                 </div>
               ) : (
                 <div style={{ padding: "48px", textAlign: "center", background: "var(--surface)", borderRadius: "20px", border: "2px solid #1C2430" }}>
@@ -2410,196 +2489,874 @@ aturan:
         })()}
 
         {/* ========================================================= */}
-        {/* TAB 5: 88 STYLES GALLERY (FAVORITES + WRAPPED FILTERS)    */}
+        {/* TAB 5: 88 STYLES LAB (3 SUB-TABS: RESEP, GALERI, CERITA)  */}
         {/* ========================================================= */}
         {activeTab === "styles" && (() => {
           const styleCategories = Array.from(
             new Set(["Semua", ...styles.map((s) => s.category).filter(Boolean)])
           );
+          const cleanStyleQuery = styleSearchQuery.trim().toLowerCase();
           const filteredStyles = styles.filter((s) => {
             if (showOnlyFavStyles && !favoriteStyles.includes(s.id)) return false;
             if (styleFilter !== "Semua" && s.category !== styleFilter && !s.category.includes(styleFilter)) return false;
+            if (cleanStyleQuery) {
+              const haystack = `${s.name} ${s.category} ${s.useCase} ${s.prompt}`.toLowerCase();
+              if (!haystack.includes(cleanStyleQuery)) return false;
+            }
             return true;
           });
 
+          const signatureStyles = styles.slice(0, 8);
+          const selectedSignatureStyle =
+            signatureStyles.find((s) => s.id === resepStyleId) || signatureStyles[0] || null;
+
+          const generatedQuickBriefPrompt = selectedSignatureStyle
+            ? `/video-gerak
+topik: ${resepTopic.trim() || "Video explainer produk digital"}
+durasi: ${resepDuration}
+rasio: ${resepRatio}
+gaya_visual: ${selectedSignatureStyle.name} (${selectedSignatureStyle.category})
+formula_gaya: ${selectedSignatureStyle.prompt}
+aturan:
+- Hook visual kuat di 2 detik pertama
+- Beat-sync Remotion 60fps dengan transisi spring physics
+- Tipografi kontras tinggi dan tata letak bersih`
+            : "";
+
+          const selectedStoryStyleObj = styles.find((s) => s.name === storyStyle) || styles[0] || null;
+          const generatedStoryboardPrompt = `/video-gerak --mode=storyboard
+judul_cerita: ${storyTitle.trim() || "Cerita Motion 4 Adegan"}
+gaya_visual: ${storyStyle}
+karakter_subjek: ${storySubject.trim() || "Subjek utama konsisten sepanjang video"}
+referensi_gaya: ${selectedStoryStyleObj ? selectedStoryStyleObj.prompt : storyStyle}
+
+storyboard_4_adegan:
+- Adegan 1 (Pembuka / Hook): ${storyScene1.trim() || "-"}
+- Adegan 2 (Konflik / Proses): ${storyScene2.trim() || "-"}
+- Adegan 3 (Klimaks / Solusi): ${storyScene3.trim() || "-"}
+- Adegan 4 (Penutup / CTA): ${storyScene4.trim() || "-"}
+
+aturan_produksi:
+- Jaga konsistensi karakter, palet warna, dan pencahayaan di seluruh 4 adegan
+- Transisi antar adegan sinkron dengan beat audio (Remotion spring easing)
+- Render 1080p 60fps dengan subtitle dinamis`;
+
           return (
-            <div>
-              <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
+            <div style={{ display: "grid", gap: "20px" }}>
+              {/* HEADER + 3 SUB-TABS SWITCHER */}
+              <div
+                style={{
+                  background: "var(--surface, #EBE6DC)",
+                  borderRadius: "22px",
+                  border: "2.5px solid #1C2430",
+                  boxShadow: "4px 4px 0px #1C2430",
+                  padding: "22px 24px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: "16px",
+                }}
+              >
                 <div>
-                  <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                  <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em", margin: "0 0 4px", color: "#1C2430" }}>
                     Laboratorium {styles.length} Resep Gaya Visual
                   </h2>
-                  <p style={{ fontSize: "14px", color: "#555F6D" }}>
-                    Eksplorasi preset visual dari 3D isometric, stopmotion, clay, cyberpunk, anime, hingga minimalis.
+                  <p style={{ fontSize: "13.5px", color: "#555F6D", margin: 0 }}>
+                    Pilih resep utama + Quick Brief, jelajahi seluruh {styles.length} gaya visual, atau susun Storyboard 4 adegan.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowOnlyFavStyles((prev) => !prev)}
-                    style={{
-                      padding: "6px 12px",
-                      borderRadius: "8px",
-                      border: showOnlyFavStyles ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.25)",
-                      background: showOnlyFavStyles ? "#FFE500" : "#FFFFFF",
-                      color: "#1C2430",
-                      fontWeight: 800,
-                      fontSize: "12.5px",
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                    }}
-                  >
-                    <Star
-                      style={{
-                        width: "13px",
-                        height: "13px",
-                        fill: showOnlyFavStyles ? "#1C2430" : "none",
-                      }}
-                    />
-                    <span>Favoritku ({favoriteStyles.length})</span>
-                  </button>
-                  {styleCategories.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setStyleFilter(cat)}
-                      style={{
-                        padding: "6px 12px",
-                        borderRadius: "8px",
-                        border: styleFilter === cat ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
-                        background: styleFilter === cat ? "#5CE1E6" : "#FFFFFF",
-                        fontWeight: 700,
-                        fontSize: "12.5px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "8px",
+                    background: "#FAF8F5",
+                    border: "2px solid #1C2430",
+                    borderRadius: "14px",
+                    padding: "5px",
+                  }}
+                >
+                  {(
+                    [
+                      { id: "resep", label: "Resep Utama", icon: Sparkles },
+                      { id: "galeri", label: `Galeri ${styles.length} Gaya`, icon: Palette },
+                      { id: "cerita", label: "Mode Cerita (Storyboard)", icon: Clapperboard },
+                    ] as const
+                  ).map((sub) => {
+                    const SubIcon = sub.icon;
+                    const active = stylesSubTab === sub.id;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => setStylesSubTab(sub.id)}
+                        style={{
+                          padding: "8px 14px",
+                          borderRadius: "10px",
+                          border: active ? "2px solid #1C2430" : "1.5px solid transparent",
+                          background: active ? "#C3F53C" : "transparent",
+                          color: "#1C2430",
+                          boxShadow: active ? "2px 2px 0px #1C2430" : "none",
+                          fontWeight: 800,
+                          fontSize: "12.5px",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                        }}
+                      >
+                        <SubIcon style={{ width: "14px", height: "14px" }} />
+                        <span>{sub.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {filteredStyles.length === 0 ? (
-                <div
-                  style={{
-                    background: "#FFFFFF",
-                    borderRadius: "18px",
-                    border: "2px solid #1C2430",
-                    padding: "32px",
-                    textAlign: "center",
-                    fontWeight: 700,
-                    color: "#555F6D",
-                  }}
-                >
-                  {showOnlyFavStyles
-                    ? "Belum ada gaya visual favorit di kategori ini. Klik ikon bintang untuk menandai gaya favoritmu."
-                    : "Tidak ada gaya visual yang cocok."}
-                </div>
-              ) : (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
-                  {filteredStyles.map((st) => {
-                    const isFav = favoriteStyles.includes(st.id);
-                    return (
-                      <div
-                        key={st.id}
-                        style={{
-                          background: "var(--surface, #EBE6DC)",
-                          borderRadius: "18px",
-                          border: "2px solid #1C2430",
-                          boxShadow: "3px 3px 0px #1C2430",
-                          padding: "18px",
-                          display: "flex",
-                          flexDirection: "column",
-                          justifyContent: "space-between",
-                        }}
-                      >
-                        <div>
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "10px" }}>
-                            <span style={{ background: "#C3F53C", border: "1.5px solid #1C2430", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800 }}>
-                              {st.category}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleFavoriteStyle(st.id)}
-                              title={isFav ? "Hapus dari Gaya Favorit" : "Simpan ke Gaya Favorit"}
-                              aria-label={isFav ? "Hapus dari Gaya Favorit" : "Simpan ke Gaya Favorit"}
-                              style={{
-                                width: "28px",
-                                height: "28px",
-                                borderRadius: "8px",
-                                border: "1.5px solid #1C2430",
-                                background: isFav ? "#FFE500" : "#FFFFFF",
-                                color: "#1C2430",
-                                display: "grid",
-                                placeItems: "center",
-                                cursor: "pointer",
-                                flexShrink: 0,
-                              }}
-                            >
-                              <Star
-                                style={{
-                                  width: "14px",
-                                  height: "14px",
-                                  fill: isFav ? "#1C2430" : "none",
-                                }}
-                              />
-                            </button>
-                          </div>
+              {/* SUB-TAB 1: RESEP UTAMA (TOP 8 SIGNATURE + QUICK BRIEF BUILDER) */}
+              {stylesSubTab === "resep" && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  {/* TOP 8 SIGNATURE STYLES */}
+                  <div className="lg:col-span-7" style={{ display: "grid", gap: "14px" }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                      <h3 style={{ fontSize: "17px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
+                        8 Resep Gaya Signature Paling Laris
+                      </h3>
+                      <span style={{ fontSize: "12px", fontWeight: 700, color: "#555F6D" }}>
+                        Klik kartu untuk langsung racik di Quick Brief
+                      </span>
+                    </div>
 
-                          <h3 style={{ fontSize: "17px", fontWeight: 800, marginBottom: "6px", color: "#1C2430" }}>
-                            {st.name}
-                          </h3>
-                          <p style={{ fontSize: "13px", color: "#555F6D", lineHeight: 1.4, marginBottom: "12px" }}>
-                            {st.useCase}
-                          </p>
-
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "12px" }}>
+                      {signatureStyles.map((st, idx) => {
+                        const isSelected = selectedSignatureStyle?.id === st.id;
+                        return (
                           <div
+                            key={st.id}
+                            onClick={() => setResepStyleId(st.id)}
                             style={{
-                              background: "var(--well, #DCD6C9)",
-                              padding: "10px",
-                              borderRadius: "10px",
-                              border: "1px solid rgba(28,36,48,0.15)",
-                              fontFamily: "monospace",
-                              fontSize: "12px",
-                              lineHeight: 1.4,
-                              color: "#1C2430",
-                              marginBottom: "14px",
-                              maxHeight: "80px",
-                              overflowY: "auto",
+                              background: isSelected ? "#C3F53C" : "#FAF8F5",
+                              borderRadius: "16px",
+                              border: isSelected ? "2.5px solid #1C2430" : "2px solid #1C2430",
+                              boxShadow: isSelected ? "4px 4px 0px #1C2430" : "2px 2px 0px #1C2430",
+                              padding: "14px 16px",
+                              cursor: "pointer",
+                              display: "flex",
+                              flexDirection: "column",
+                              justifyContent: "space-between",
+                              gap: "8px",
                             }}
                           >
-                            {st.prompt}
+                            <div>
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px", marginBottom: "6px" }}>
+                                <span
+                                  style={{
+                                    background: isSelected ? "#1C2430" : "#EBE6DC",
+                                    color: isSelected ? "#C3F53C" : "#1C2430",
+                                    border: "1.5px solid #1C2430",
+                                    borderRadius: "6px",
+                                    padding: "1px 7px",
+                                    fontSize: "10.5px",
+                                    fontWeight: 900,
+                                  }}
+                                >
+                                  TOP 0{idx + 1} · {st.category}
+                                </span>
+                                {isSelected && (
+                                  <CheckCircle2 style={{ width: "16px", height: "16px", color: "#1C2430" }} />
+                                )}
+                              </div>
+                              <div style={{ fontSize: "15px", fontWeight: 800, color: "#1C2430", marginBottom: "4px" }}>
+                                {st.name}
+                              </div>
+                              <p style={{ fontSize: "12px", color: "#33425C", lineHeight: 1.4, margin: 0 }}>
+                                {st.useCase}
+                              </p>
+                            </div>
                           </div>
-                        </div>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleCopyPrompt(st.prompt, st.name)}
+                  {/* INLINE QUICK BRIEF BUILDER */}
+                  <div
+                    className="lg:col-span-5 lg:sticky lg:top-20"
+                    style={{
+                      background: "#EBE6DC",
+                      borderRadius: "22px",
+                      border: "2.5px solid #1C2430",
+                      boxShadow: "5px 5px 0px #1C2430",
+                      padding: "20px",
+                      display: "grid",
+                      gap: "14px",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "7px" }}>
+                        <Zap style={{ width: "17px", height: "17px", color: "#1668E8" }} />
+                        <h3 style={{ fontSize: "16.5px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
+                          Quick Brief Builder
+                        </h3>
+                      </div>
+                      {selectedSignatureStyle && (
+                        <span
                           style={{
-                            padding: "8px 12px",
-                            borderRadius: "10px",
                             background: "#1C2430",
-                            color: "#FFFFFF",
-                            border: "1.5px solid #1C2430",
-                            boxShadow: "2px 2px 0px #1C2430",
+                            color: "#C3F53C",
+                            padding: "2px 8px",
+                            borderRadius: "6px",
+                            fontSize: "11px",
+                            fontWeight: 800,
+                          }}
+                        >
+                          {selectedSignatureStyle.name}
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "12.5px", fontWeight: 800, color: "#1C2430", marginBottom: "5px" }}>
+                        Topik Video
+                      </label>
+                      <input
+                        type="text"
+                        value={resepTopic}
+                        onChange={(e) => setResepTopic(e.target.value)}
+                        placeholder="Contoh: 3 alasan brand wajib pakai motion graphics"
+                        style={{
+                          width: "100%",
+                          height: "40px",
+                          padding: "0 12px",
+                          borderRadius: "10px",
+                          border: "2px solid #1C2430",
+                          background: "#FFFFFF",
+                          fontSize: "13px",
+                          fontWeight: 600,
+                          color: "#1C2430",
+                          outline: "none",
+                        }}
+                      />
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                      <div>
+                        <label style={{ display: "block", fontSize: "12.5px", fontWeight: 800, color: "#1C2430", marginBottom: "5px" }}>
+                          Durasi
+                        </label>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "5px" }}>
+                          {(["15s", "30s", "60s"] as const).map((dur) => (
+                            <button
+                              key={dur}
+                              type="button"
+                              onClick={() => setResepDuration(dur)}
+                              style={{
+                                padding: "7px 4px",
+                                borderRadius: "8px",
+                                border: resepDuration === dur ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.25)",
+                                background: resepDuration === dur ? "#C3F53C" : "#FFFFFF",
+                                fontWeight: 800,
+                                fontSize: "12px",
+                                color: "#1C2430",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {dur}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label style={{ display: "block", fontSize: "12.5px", fontWeight: 800, color: "#1C2430", marginBottom: "5px" }}>
+                          Rasio Layar
+                        </label>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "5px" }}>
+                          {(["9:16", "16:9", "1:1"] as const).map((rat) => (
+                            <button
+                              key={rat}
+                              type="button"
+                              onClick={() => setResepRatio(rat)}
+                              style={{
+                                padding: "7px 4px",
+                                borderRadius: "8px",
+                                border: resepRatio === rat ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.25)",
+                                background: resepRatio === rat ? "#1668E8" : "#FFFFFF",
+                                color: resepRatio === rat ? "#FFFFFF" : "#1C2430",
+                                fontWeight: 800,
+                                fontSize: "12px",
+                                cursor: "pointer",
+                              }}
+                            >
+                              {rat}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        background: "#1C2430",
+                        color: "#E2E8F0",
+                        borderRadius: "14px",
+                        border: "2px solid #1C2430",
+                        padding: "14px",
+                        fontFamily: "var(--f-mono, monospace)",
+                        fontSize: "11.5px",
+                        lineHeight: 1.55,
+                        whiteSpace: "pre-wrap",
+                        maxHeight: "220px",
+                        overflowY: "auto",
+                      }}
+                    >
+                      {generatedQuickBriefPrompt}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopyPrompt(
+                          generatedQuickBriefPrompt,
+                          `Quick Brief ${selectedSignatureStyle?.name || "Gaya"}`
+                        )
+                      }
+                      style={{
+                        width: "100%",
+                        height: "44px",
+                        borderRadius: "12px",
+                        background: "#C3F53C",
+                        color: "#1C2430",
+                        border: "2px solid #1C2430",
+                        boxShadow: "3px 3px 0px #1C2430",
+                        fontWeight: 800,
+                        fontSize: "13.5px",
+                        cursor: "pointer",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "8px",
+                      }}
+                    >
+                      <Copy style={{ width: "15px", height: "15px" }} />
+                      <span>Salin Prompt Quick Brief (1 Klik)</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 2: GALERI 88 GAYA (EXISTING FULL GALLERY + SEARCH) */}
+              {stylesSubTab === "galeri" && (
+                <div style={{ display: "grid", gap: "16px" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "12px" }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        background: "#FFFFFF",
+                        border: "2px solid #1C2430",
+                        borderRadius: "12px",
+                        padding: "0 12px",
+                        height: "40px",
+                        minWidth: "240px",
+                        flex: "1 1 260px",
+                        maxWidth: "380px",
+                      }}
+                    >
+                      <Search style={{ width: "15px", height: "15px", color: "#555F6D", flexShrink: 0 }} />
+                      <input
+                        type="text"
+                        value={styleSearchQuery}
+                        onChange={(e) => setStyleSearchQuery(e.target.value)}
+                        placeholder={`Cari dari ${styles.length} gaya visual...`}
+                        style={{
+                          width: "100%",
+                          border: "none",
+                          outline: "none",
+                          background: "transparent",
+                          fontSize: "13px",
+                          fontWeight: 700,
+                          color: "#1C2430",
+                        }}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowOnlyFavStyles((prev) => !prev)}
+                        style={{
+                          padding: "6px 12px",
+                          borderRadius: "8px",
+                          border: showOnlyFavStyles ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.25)",
+                          background: showOnlyFavStyles ? "#FFE500" : "#FFFFFF",
+                          color: "#1C2430",
+                          fontWeight: 800,
+                          fontSize: "12.5px",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "5px",
+                        }}
+                      >
+                        <Star
+                          style={{
+                            width: "13px",
+                            height: "13px",
+                            fill: showOnlyFavStyles ? "#1C2430" : "none",
+                          }}
+                        />
+                        <span>Favoritku ({favoriteStyles.length})</span>
+                      </button>
+                      {styleCategories.map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setStyleFilter(cat)}
+                          style={{
+                            padding: "6px 12px",
+                            borderRadius: "8px",
+                            border: styleFilter === cat ? "2px solid #1C2430" : "1.5px solid rgba(28,36,48,0.2)",
+                            background: styleFilter === cat ? "#5CE1E6" : "#FFFFFF",
                             fontWeight: 700,
                             fontSize: "12.5px",
                             cursor: "pointer",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
+                          }}
+                        >
+                          {cat}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {filteredStyles.length === 0 ? (
+                    <div
+                      style={{
+                        background: "#FFFFFF",
+                        borderRadius: "18px",
+                        border: "2px solid #1C2430",
+                        padding: "32px",
+                        textAlign: "center",
+                        fontWeight: 700,
+                        color: "#555F6D",
+                      }}
+                    >
+                      {showOnlyFavStyles
+                        ? "Belum ada gaya visual favorit di kategori ini. Klik ikon bintang untuk menandai gaya favoritmu."
+                        : "Tidak ada gaya visual yang cocok dengan pencarianmu."}
+                    </div>
+                  ) : (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "16px" }}>
+                      {filteredStyles.map((st) => {
+                        const isFav = favoriteStyles.includes(st.id);
+                        return (
+                          <div
+                            key={st.id}
+                            style={{
+                              background: "var(--surface, #EBE6DC)",
+                              borderRadius: "18px",
+                              border: "2px solid #1C2430",
+                              boxShadow: "3px 3px 0px #1C2430",
+                              padding: "18px",
+                              display: "flex",
+                              flexDirection: "column",
+                              justifyContent: "space-between",
+                            }}
+                          >
+                            <div>
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginBottom: "10px" }}>
+                                <span style={{ background: "#C3F53C", border: "1.5px solid #1C2430", padding: "2px 8px", borderRadius: "6px", fontSize: "11px", fontWeight: 800 }}>
+                                  {st.category}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleToggleFavoriteStyle(st.id)}
+                                  title={isFav ? "Hapus dari Gaya Favorit" : "Simpan ke Gaya Favorit"}
+                                  aria-label={isFav ? "Hapus dari Gaya Favorit" : "Simpan ke Gaya Favorit"}
+                                  style={{
+                                    width: "28px",
+                                    height: "28px",
+                                    borderRadius: "8px",
+                                    border: "1.5px solid #1C2430",
+                                    background: isFav ? "#FFE500" : "#FFFFFF",
+                                    color: "#1C2430",
+                                    display: "grid",
+                                    placeItems: "center",
+                                    cursor: "pointer",
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  <Star
+                                    style={{
+                                      width: "14px",
+                                      height: "14px",
+                                      fill: isFav ? "#1C2430" : "none",
+                                    }}
+                                  />
+                                </button>
+                              </div>
+
+                              <h3 style={{ fontSize: "17px", fontWeight: 800, marginBottom: "6px", color: "#1C2430" }}>
+                                {st.name}
+                              </h3>
+                              <p style={{ fontSize: "13px", color: "#555F6D", lineHeight: 1.4, marginBottom: "12px" }}>
+                                {st.useCase}
+                              </p>
+
+                              <div
+                                style={{
+                                  background: "var(--well, #DCD6C9)",
+                                  padding: "10px",
+                                  borderRadius: "10px",
+                                  border: "1px solid rgba(28,36,48,0.15)",
+                                  fontFamily: "monospace",
+                                  fontSize: "12px",
+                                  lineHeight: 1.4,
+                                  color: "#1C2430",
+                                  marginBottom: "14px",
+                                  maxHeight: "80px",
+                                  overflowY: "auto",
+                                }}
+                              >
+                                {st.prompt}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => handleCopyPrompt(st.prompt, st.name)}
+                              style={{
+                                padding: "8px 12px",
+                                borderRadius: "10px",
+                                background: "#1C2430",
+                                color: "#FFFFFF",
+                                border: "1.5px solid #1C2430",
+                                boxShadow: "2px 2px 0px #1C2430",
+                                fontWeight: 700,
+                                fontSize: "12.5px",
+                                cursor: "pointer",
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: "6px",
+                              }}
+                            >
+                              <Copy style={{ width: "14px", height: "14px" }} />
+                              <span>Salin Formula Gaya</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUB-TAB 3: MODE CERITA (STORYBOARD 4 ADEGAN) */}
+              {stylesSubTab === "cerita" && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  {/* STORYBOARD FORM */}
+                  <div
+                    className="lg:col-span-7"
+                    style={{
+                      background: "var(--surface, #EBE6DC)",
+                      borderRadius: "22px",
+                      border: "2.5px solid #1C2430",
+                      boxShadow: "5px 5px 0px #1C2430",
+                      padding: "24px",
+                      display: "grid",
+                      gap: "16px",
+                    }}
+                  >
+                    <div>
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "6px",
+                          background: "#1668E8",
+                          color: "#FFFFFF",
+                          border: "1.5px solid #1C2430",
+                          padding: "3px 10px",
+                          borderRadius: "8px",
+                          fontSize: "11.5px",
+                          fontWeight: 800,
+                          marginBottom: "8px",
+                        }}
+                      >
+                        <Clapperboard style={{ width: "13px", height: "13px" }} />
+                        <span>Generator Storyboard Naratif 4 Adegan</span>
+                      </div>
+                      <h3 style={{ fontSize: "20px", fontWeight: 800, color: "#1C2430", margin: "0 0 4px" }}>
+                        Mode Cerita (Storyboard Builder)
+                      </h3>
+                      <p style={{ fontSize: "13px", color: "#555F6D", margin: 0 }}>
+                        Susun alur 4 adegan dengan gaya visual konsisten lalu salin atau simpan ke My Library.
+                      </p>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px" }}>
+                      <div>
+                        <label style={{ display: "block", fontSize: "12.5px", fontWeight: 800, color: "#1C2430", marginBottom: "5px" }}>
+                          Judul Cerita
+                        </label>
+                        <input
+                          type="text"
+                          value={storyTitle}
+                          onChange={(e) => setStoryTitle(e.target.value)}
+                          placeholder="Judul storyboard video..."
+                          style={{
+                            width: "100%",
+                            height: "40px",
+                            padding: "0 12px",
+                            borderRadius: "10px",
+                            border: "2px solid #1C2430",
+                            background: "#FFFFFF",
+                            fontSize: "13px",
+                            fontWeight: 600,
+                            color: "#1C2430",
+                            outline: "none",
+                          }}
+                        />
+                      </div>
+
+                      <div>
+                        <label style={{ display: "block", fontSize: "12.5px", fontWeight: 800, color: "#1C2430", marginBottom: "5px" }}>
+                          Gaya Visual
+                        </label>
+                        <select
+                          value={storyStyle}
+                          onChange={(e) => setStoryStyle(e.target.value)}
+                          style={{
+                            width: "100%",
+                            height: "40px",
+                            padding: "0 10px",
+                            borderRadius: "10px",
+                            border: "2px solid #1C2430",
+                            background: "#FFFFFF",
+                            fontSize: "13px",
+                            fontWeight: 700,
+                            color: "#1C2430",
+                            outline: "none",
+                          }}
+                        >
+                          {styles.map((st) => (
+                            <option key={st.id} value={st.name}>
+                              {st.name} ({st.category})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={{ display: "block", fontSize: "12.5px", fontWeight: 800, color: "#1C2430", marginBottom: "5px" }}>
+                        Karakter / Subjek Utama
+                      </label>
+                      <input
+                        type="text"
+                        value={storySubject}
+                        onChange={(e) => setStorySubject(e.target.value)}
+                        placeholder="Deskripsi karakter atau objek utama agar konsisten di tiap adegan"
+                        style={{
+                          width: "100%",
+                          height: "40px",
+                          padding: "0 12px",
+                          borderRadius: "10px",
+                          border: "2px solid #1C2430",
+                          background: "#FFFFFF",
+                          fontSize: "13px",
+                          fontWeight: 600,
+                          color: "#1C2430",
+                          outline: "none",
+                        }}
+                      />
+                    </div>
+
+                    {/* 4 SCENES */}
+                    <div style={{ display: "grid", gap: "12px" }}>
+                      {[
+                        {
+                          num: "01",
+                          label: "Adegan 1 — Pembuka (Hook)",
+                          value: storyScene1,
+                          setter: setStoryScene1,
+                          placeholder: "Tarik perhatian audiens dalam 2-3 detik pertama...",
+                        },
+                        {
+                          num: "02",
+                          label: "Adegan 2 — Konflik / Proses",
+                          value: storyScene2,
+                          setter: setStoryScene2,
+                          placeholder: "Tunjukkan tantangan atau proses transformasi...",
+                        },
+                        {
+                          num: "03",
+                          label: "Adegan 3 — Klimaks / Solusi",
+                          value: storyScene3,
+                          setter: setStoryScene3,
+                          placeholder: "Puncak visual yang menampilkan hasil / solusi utama...",
+                        },
+                        {
+                          num: "04",
+                          label: "Adegan 4 — Penutup / CTA",
+                          value: storyScene4,
+                          setter: setStoryScene4,
+                          placeholder: "Penutup berkesan + ajakan bertindak (CTA)...",
+                        },
+                      ].map((sc) => (
+                        <div
+                          key={sc.num}
+                          style={{
+                            background: "#FAF8F5",
+                            borderRadius: "14px",
+                            border: "2px solid #1C2430",
+                            padding: "12px 14px",
+                            display: "grid",
                             gap: "6px",
                           }}
                         >
-                          <Copy style={{ width: "14px", height: "14px" }} />
-                          <span>Salin Formula Gaya</span>
-                        </button>
+                          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", fontWeight: 800, color: "#1C2430" }}>
+                            <span
+                              style={{
+                                background: "#C3F53C",
+                                border: "1.5px solid #1C2430",
+                                borderRadius: "6px",
+                                padding: "1px 7px",
+                                fontSize: "11px",
+                                fontFamily: "var(--f-mono, monospace)",
+                              }}
+                            >
+                              SCENE {sc.num}
+                            </span>
+                            <span>{sc.label}</span>
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={sc.value}
+                            onChange={(e) => sc.setter(e.target.value)}
+                            placeholder={sc.placeholder}
+                            style={{
+                              width: "100%",
+                              padding: "8px 10px",
+                              borderRadius: "9px",
+                              border: "1.5px solid rgba(28,36,48,0.3)",
+                              background: "#FFFFFF",
+                              fontSize: "13px",
+                              fontWeight: 500,
+                              color: "#1C2430",
+                              outline: "none",
+                              resize: "vertical",
+                            }}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* LIVE STORYBOARD PREVIEW */}
+                  <div
+                    className="lg:col-span-5 lg:sticky lg:top-20"
+                    style={{
+                      background: "#1C2430",
+                      color: "#FFFFFF",
+                      borderRadius: "22px",
+                      border: "2.5px solid #1C2430",
+                      boxShadow: "5px 5px 0px rgba(28,36,48,0.22)",
+                      padding: "22px",
+                      display: "grid",
+                      gap: "16px",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <Code2 style={{ width: "17px", height: "17px", color: "#C3F53C" }} />
+                        <span style={{ fontWeight: 800, fontSize: "13.5px", textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                          Preview Prompt Storyboard
+                        </span>
                       </div>
-                    );
-                  })}
+                      <span style={{ fontSize: "11.5px", color: "#C3F53C", fontFamily: "var(--f-mono, monospace)" }}>
+                        4 Adegan
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        background: "#0F141C",
+                        borderRadius: "14px",
+                        border: "1.5px solid rgba(255,255,255,0.12)",
+                        padding: "14px",
+                        fontFamily: "var(--f-mono, monospace)",
+                        fontSize: "12px",
+                        lineHeight: 1.55,
+                        color: "#E2E8F0",
+                        whiteSpace: "pre-wrap",
+                        maxHeight: "360px",
+                        overflowY: "auto",
+                      }}
+                    >
+                      {generatedStoryboardPrompt}
+                    </div>
+
+                    <div style={{ display: "grid", gap: "10px" }}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyPrompt(
+                            generatedStoryboardPrompt,
+                            `Storyboard: ${storyTitle.trim() || "Mode Cerita"}`
+                          )
+                        }
+                        style={{
+                          width: "100%",
+                          height: "44px",
+                          borderRadius: "12px",
+                          background: "#C3F53C",
+                          color: "#1C2430",
+                          border: "2px solid #1C2430",
+                          boxShadow: "3px 3px 0px #0F141C",
+                          fontWeight: 800,
+                          fontSize: "13.5px",
+                          cursor: "pointer",
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                        }}
+                      >
+                        <Copy style={{ width: "15px", height: "15px" }} />
+                        <span>Salin Storyboard</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={savingStoryboard}
+                        onClick={() => void handleSaveStoryboardPrompt(generatedStoryboardPrompt)}
+                        style={{
+                          width: "100%",
+                          height: "42px",
+                          borderRadius: "12px",
+                          background: "#FFFFFF",
+                          color: "#1C2430",
+                          border: "2px solid #1C2430",
+                          fontWeight: 800,
+                          fontSize: "13px",
+                          cursor: savingStoryboard ? "not-allowed" : "pointer",
+                          opacity: savingStoryboard ? 0.7 : 1,
+                          display: "inline-flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                        }}
+                      >
+                        <BookmarkPlus style={{ width: "15px", height: "15px" }} />
+                        <span>{savingStoryboard ? "Menyimpan..." : "Simpan ke My Library"}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -2720,6 +3477,17 @@ aturan:
               ))}
             </div>
           </div>
+        )}
+
+        {/* ========================================================= */}
+        {/* TAB 7B: SHOWCASE KARYA MEMBER                             */}
+        {/* ========================================================= */}
+        {activeTab === "showcase" && (
+          <MemberShowcaseTab
+            styles={styles}
+            currentUserEmail={userEmail}
+            onNotify={showToast}
+          />
         )}
 
         {/* ========================================================= */}

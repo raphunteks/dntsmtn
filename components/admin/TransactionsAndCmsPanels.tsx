@@ -5,9 +5,11 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ClipboardList,
   CreditCard,
   Database,
   DollarSign,
+  Download,
   Edit3,
   HelpCircle,
   Mail,
@@ -33,6 +35,24 @@ export interface AdminIntegrationsHealth {
   turnstileConfigured: boolean;
   sumopodConfigured: boolean;
   sumopodWebhookSecured: boolean;
+}
+
+export interface AdminAuditLogEntry {
+  id: string;
+  actorEmail: string;
+  action: string;
+  target: string;
+  detail: string;
+  createdAt: string;
+}
+
+function escapeCsvCell(value: unknown): string {
+  let str = value === null || value === undefined ? "" : String(value);
+  str = str.replace(/\r?\n/g, " ");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
 }
 
 const BANNER_STYLE: React.CSSProperties = {
@@ -407,6 +427,75 @@ export function AdminTransactionsCouponsPanel({
     }
   };
 
+  const handleExportCsv = () => {
+    if (filteredPayments.length === 0) {
+      notifyRef.current({ type: "error", text: "Tidak ada data transaksi untuk diekspor ke CSV." });
+      return;
+    }
+
+    const headers = [
+      "Order ID",
+      "Tanggal",
+      "Nama",
+      "Email",
+      "Gross (Rp)",
+      "Fee QRIS (Rp)",
+      "Net (Rp)",
+      "Kupon",
+      "Status",
+      "Klaim Akun",
+    ];
+
+    const rows = filteredPayments.map((p) => {
+      const gross = Math.round(Number.isFinite(p.amount) ? p.amount : 0);
+      const fee = Math.round(typeof p.fee === "number" && Number.isFinite(p.fee) ? p.fee : 0);
+      const net = Math.round(
+        typeof p.netAmount === "number" && Number.isFinite(p.netAmount) ? p.netAmount : gross - fee
+      );
+      const statusLabel =
+        p.status === "completed"
+          ? "Lunas"
+          : p.status === "pending"
+          ? "Pending"
+          : p.status === "failed"
+          ? "Gagal"
+          : "Expired";
+      const claimLabel = p.claimedAt || p.claimedByEmail ? `Sudah Diklaim (${p.claimedByEmail || p.email})` : "Belum Diklaim";
+
+      return [
+        p.orderId,
+        p.paidAt || p.createdAt || "",
+        p.customerName || "",
+        p.email || "",
+        gross,
+        fee,
+        net,
+        p.couponCode || "",
+        statusLabel,
+        claimLabel,
+      ]
+        .map(escapeCsvCell)
+        .join(",");
+    });
+
+    const csvContent = `\uFEFF${headers.map(escapeCsvCell).join(",")}\r\n${rows.join("\r\n")}`;
+    const today = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `transaksi-qris-dentsweb-${today}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    notifyRef.current({
+      type: "success",
+      text: `Berhasil mengekspor ${filteredPayments.length} transaksi ke transaksi-qris-dentsweb-${today}.csv.`,
+    });
+  };
+
   return (
     <div style={{ display: "grid", gap: "20px" }}>
       {/* Header Banner + Sub-Tabs */}
@@ -440,15 +529,29 @@ export function AdminTransactionsCouponsPanel({
           </div>
 
           {subTab === "transactions" && (
-            <button
-              type="button"
-              onClick={() => void fetchPayments(true)}
-              disabled={loadingPayments}
-              style={PRIMARY_BTN_STYLE}
-            >
-              <RefreshCw style={{ width: "15px", height: "15px" }} />
-              {loadingPayments ? "Memuat..." : "Refresh Transaksi"}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={loadingPayments || filteredPayments.length === 0}
+                style={{
+                  ...DARK_BTN_STYLE,
+                  opacity: loadingPayments || filteredPayments.length === 0 ? 0.6 : 1,
+                }}
+              >
+                <Download style={{ width: "15px", height: "15px" }} />
+                Export CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => void fetchPayments(true)}
+                disabled={loadingPayments}
+                style={PRIMARY_BTN_STYLE}
+              >
+                <RefreshCw style={{ width: "15px", height: "15px" }} />
+                {loadingPayments ? "Memuat..." : "Refresh Transaksi"}
+              </button>
+            </div>
           )}
         </div>
 
@@ -1375,12 +1478,14 @@ export function AdminLandingCmsPanel({
 
 export function AdminSystemPanel({
   integrations,
+  auditLogs = [],
   sessionEmail,
   theme,
   setTheme,
   onRefreshHealth,
 }: {
   integrations: AdminIntegrationsHealth | null;
+  auditLogs?: AdminAuditLogEntry[];
   sessionEmail?: string;
   theme: "light" | "dark";
   setTheme: (t: "light" | "dark") => void;
@@ -1550,6 +1655,113 @@ export function AdminSystemPanel({
             <span style={{ fontWeight: 700, color: "#1C2430" }}>Webhook Signature Verification</span>
             {statusBadge(integrations?.sumopodWebhookSecured, "Terlindungi", "Belum Diset")}
           </div>
+        </div>
+      </div>
+
+      {/* Audit Log Aktivitas Superadmin */}
+      <div style={{ ...SURFACE_CARD_STYLE, overflow: "hidden" }}>
+        <div
+          style={{
+            padding: "16px 20px",
+            background: "#EBE6DC",
+            borderBottom: "2px solid #1C2430",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "10px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <ClipboardList style={{ width: "18px", height: "18px", color: "#1C2430" }} />
+            <h2 style={{ fontSize: "16px", fontWeight: 800, color: "#1C2430", margin: 0 }}>
+              Audit Log Aktivitas Superadmin
+            </h2>
+          </div>
+          <span
+            style={{
+              background: "#FAF8F5",
+              color: "#1C2430",
+              border: "1.5px solid #1C2430",
+              borderRadius: "999px",
+              padding: "2px 10px",
+              fontSize: "11.5px",
+              fontWeight: 800,
+            }}
+          >
+            {auditLogs.length} Catatan
+          </span>
+        </div>
+
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "12.5px" }}>
+            <thead>
+              <tr style={{ background: "#FAF8F5", borderBottom: "1.5px solid #1C2430" }}>
+                <th style={{ padding: "10px 16px", fontWeight: 800 }}>Waktu</th>
+                <th style={{ padding: "10px 16px", fontWeight: 800 }}>Aktor</th>
+                <th style={{ padding: "10px 16px", fontWeight: 800 }}>Aksi</th>
+                <th style={{ padding: "10px 16px", fontWeight: 800 }}>Target</th>
+                <th style={{ padding: "10px 16px", fontWeight: 800 }}>Detail</th>
+              </tr>
+            </thead>
+            <tbody>
+              {auditLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={5} style={{ padding: "24px", textAlign: "center", color: "#555F6D", fontWeight: 700 }}>
+                    Belum ada catatan audit aktivitas Superadmin yang tercatat.
+                  </td>
+                </tr>
+              ) : (
+                auditLogs.map((log) => (
+                  <tr key={log.id} style={{ borderBottom: "1px solid rgba(28,36,48,0.12)" }}>
+                    <td style={{ padding: "11px 16px", color: "#555F6D", whiteSpace: "nowrap" }}>
+                      {formatDateTime(log.createdAt)}
+                    </td>
+                    <td
+                      style={{
+                        padding: "11px 16px",
+                        fontFamily: "var(--f-mono, monospace)",
+                        fontWeight: 700,
+                        color: "#1C2430",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {log.actorEmail}
+                    </td>
+                    <td style={{ padding: "11px 16px", whiteSpace: "nowrap" }}>
+                      <span
+                        style={{
+                          background: "#C3F53C",
+                          color: "#1C2430",
+                          border: "1.5px solid #1C2430",
+                          padding: "2px 8px",
+                          borderRadius: "6px",
+                          fontSize: "11px",
+                          fontWeight: 800,
+                          fontFamily: "var(--f-mono, monospace)",
+                        }}
+                      >
+                        {log.action}
+                      </span>
+                    </td>
+                    <td
+                      style={{
+                        padding: "11px 16px",
+                        fontFamily: "var(--f-mono, monospace)",
+                        fontWeight: 700,
+                        color: "#1668E8",
+                      }}
+                    >
+                      {log.target}
+                    </td>
+                    <td style={{ padding: "11px 16px", color: "#374151", lineHeight: 1.45 }}>
+                      {log.detail}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

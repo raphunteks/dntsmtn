@@ -30,7 +30,7 @@ test.describe("Paket & Diskon Realtime Sync & Engine Desktop Audit", () => {
       await expect(page.locator(`aside button:has-text("${removed}")`)).toHaveCount(0);
     }
 
-    // All 10 blueprint tabs must be visible
+    // All 11 blueprint tabs must be visible
     for (const tabLabel of [
       "Beranda",
       "Kurikulum & Video",
@@ -39,6 +39,7 @@ test.describe("Paket & Diskon Realtime Sync & Engine Desktop Audit", () => {
       "Kamus & VFX",
       "Changelog & Update",
       "Member & Kantor Virtual",
+      "Komunitas & Sertifikat",
       "Transaksi & Kupon",
       "Landing CMS (Harga & FAQ)",
       "Sistem & Integrasi",

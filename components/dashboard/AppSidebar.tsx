@@ -25,6 +25,7 @@ import {
   Users,
   Tag,
   Download,
+  Award,
 } from "lucide-react";
 
 export interface AppSidebarProps {
@@ -153,6 +154,7 @@ export function AppSidebar({
         { id: "prompts", label: "56 Prompts Vault", icon: Terminal },
         { id: "styles", label: "88 Styles Lab", icon: Palette },
         { id: "efek", label: "51 VFX Pustaka", icon: Film },
+        { id: "showcase", label: "Showcase Karya", icon: Award },
       ],
     },
     {
@@ -171,7 +173,7 @@ export function AppSidebar({
     },
   ];
 
-  // 2. SUPERADMIN SECTIONS (10-TAB BLUEPRINT: UTAMA, KONTEN LMS, MEMBER & BISNIS, LANDING & SISTEM)
+  // 2. SUPERADMIN SECTIONS (11-TAB BLUEPRINT: UTAMA, KONTEN LMS, MEMBER & BISNIS, LANDING & SISTEM)
   const superadminSections: NavSection[] = [
     {
       title: "UTAMA",
@@ -194,6 +196,7 @@ export function AppSidebar({
       key: "bisnis",
       items: [
         { id: "admin-members", label: "Member & Kantor Virtual", icon: Users },
+        { id: "community", label: "Komunitas & Sertifikat", icon: Award },
         { id: "transactions", label: "Transaksi & Kupon", icon: DollarSign },
       ],
     },

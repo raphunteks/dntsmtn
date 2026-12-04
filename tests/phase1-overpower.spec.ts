@@ -95,9 +95,23 @@ test.describe("Phase 1 Overpower: Login, Mobile Register, Legal, Verify & Member
       await page.click('aside button:has-text("Download Skill")');
       await expect(page.locator("text=Download Skill").first()).toBeVisible();
 
-      // 4. Certificate strictly locked below 100% completion (both UI & API 403)
+      // 3b. Showcase Karya tab & 88 Styles Lab 3 sub-tabs & Lesson Notes/Q&A
+      await page.click('aside button:has-text("Showcase Karya")');
+      await expect(page.locator("text=Galeri Showcase Karya Member").first()).toBeVisible();
+
+      await page.click('aside button:has-text("88 Styles Lab")');
+      await expect(page.locator('button:has-text("Resep Utama")').first()).toBeVisible();
+      await expect(page.locator('button:has-text("Mode Cerita")').first()).toBeVisible();
+
+      await page.click('aside button:has-text("Kurikulum (8 Modul)")');
+      await expect(page.locator('button:has-text("Catatan Pribadi")').first()).toBeVisible({ timeout: 8000 });
+      await expect(page.locator('button:has-text("Diskusi & Q&A")').first()).toBeVisible();
+
+      // 4. RBAC & Certificate strictly locked below 100% completion (both UI & API 403)
       const certApiRes = await page.request.post("/api/member/certificate");
       expect(certApiRes.status()).toBe(403);
+      expect((await page.request.get("/api/admin/certificates")).status()).toBe(403);
+      expect((await page.request.put("/api/community/showcase", { data: { action: "delete", id: "x" } })).status()).toBe(403);
 
       await page.click('aside button:has-text("Akun Saya")');
       await expect(page.locator("text=CERTIFICATE OF COMPLETION").first()).toBeVisible({ timeout: 8000 });

@@ -58,6 +58,10 @@ export const REDIS_KEYS = {
   MAGIC_LINK_TOKEN: (tokenHash: string) => `dentsweb:magic_token:${tokenHash}`,
   CERTIFICATE: (code: string) => `dentsweb:certificate:${code.toUpperCase().trim()}`,
   CERTIFICATE_BY_EMAIL: (email: string) => `dentsweb:certificate:email:${email.toLowerCase().trim()}`,
+  CERTIFICATE_INDEX: "dentsweb:certificate:index",
+  SHOWCASE: "dentsweb:community:showcase",
+  LESSON_QA: "dentsweb:community:qa",
+  AUDIT_LOGS: "dentsweb:audit:logs",
   ANALYTICS: "dentsweb:analytics",
 };
 

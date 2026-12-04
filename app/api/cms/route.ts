@@ -3,6 +3,7 @@ import { getCmsData, saveCmsData } from "@/lib/db";
 import { CmsData, CmsDataSchema } from "@/lib/db/schema";
 import { redis, REDIS_KEYS } from "@/lib/redis";
 import { requireSuperadmin } from "@/lib/auth";
+import { appendAuditLog } from "@/lib/storage";
 
 export async function GET() {
   try {
@@ -61,6 +62,13 @@ async function handleSave(req: Request) {
         { status: 500 }
       );
     }
+
+    await appendAuditLog({
+      actorEmail: auth.session.email,
+      action: "UPDATE_CMS",
+      target: "landing-cms",
+      detail: `Harga promo Rp ${parsed.data.pricing.salePrice}, FAQ ${parsed.data.faqs.length} item`,
+    });
 
     return NextResponse.json({
       ok: true,
