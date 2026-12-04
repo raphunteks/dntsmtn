@@ -49,6 +49,8 @@ interface PendingOrder {
   orderId: string;
   paymentId?: string;
   amount: number;
+  fee?: number;
+  netAmount?: number;
   paymentLinkUrl?: string;
   status: string;
 }
@@ -283,7 +285,9 @@ function RegisterPageContent() {
         setPendingOrder({
           orderId: orderData.orderId,
           paymentId: orderData.paymentId,
-          amount: orderData.amount,
+          amount: Math.round(Number(orderData.amount || 0)),
+          fee: Math.round(Number(orderData.fee || 0)),
+          netAmount: Math.round(Number(orderData.netAmount || orderData.amount || 0)),
           paymentLinkUrl: orderData.paymentLinkUrl,
           status: orderData.status || "pending",
         });
@@ -1066,9 +1070,14 @@ function RegisterPageContent() {
                   <div style={{ fontSize: "13px", fontWeight: 700, color: "#555F6D", marginBottom: "4px" }}>
                     Order ID: <span style={{ color: "#1C2430", fontFamily: "monospace" }}>{pendingOrder.orderId}</span>
                   </div>
-                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#1668E8", marginBottom: "10px" }}>
-                    Rp {pendingOrder.amount.toLocaleString("id-ID")}
+                  <div style={{ fontSize: "24px", fontWeight: 900, color: "#1668E8", marginBottom: pendingOrder.fee ? "4px" : "10px" }}>
+                    Rp {Math.round(pendingOrder.amount).toLocaleString("id-ID", { maximumFractionDigits: 0 })}
                   </div>
+                  {pendingOrder.fee && pendingOrder.fee > 0 ? (
+                    <div style={{ fontSize: "11.5px", fontWeight: 600, color: "#64748B", marginBottom: "10px" }}>
+                      Termasuk biaya layanan QRIS Rp {Math.round(pendingOrder.fee).toLocaleString("id-ID", { maximumFractionDigits: 0 })}
+                    </div>
+                  ) : null}
 
                   <div
                     style={{
@@ -1081,7 +1090,7 @@ function RegisterPageContent() {
                       color: "#92400E",
                     }}
                   >
-                    Menunggu pembayaran QRIS... Status dicek otomatis setiap 3,5 detik.
+                    Menunggu pembayaran QRIS... Status dicek otomatis
                   </div>
 
                   {unpaidWarning && (

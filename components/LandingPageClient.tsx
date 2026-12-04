@@ -94,6 +94,8 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
   const [orderModal, setOrderModal] = useState<{
     orderId: string;
     amount: number;
+    fee?: number;
+    netAmount?: number;
     paymentLinkUrl: string;
     status: string;
   } | null>(null);
@@ -209,7 +211,9 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
         setCheckoutTurnstileReset((n) => n + 1);
         setOrderModal({
           orderId: json.data.orderId,
-          amount: json.data.amount,
+          amount: Math.round(Number(json.data.amount || 0)),
+          fee: Math.round(Number(json.data.fee || 0)),
+          netAmount: Math.round(Number(json.data.netAmount || json.data.amount || 0)),
           paymentLinkUrl: json.data.paymentLinkUrl,
           status: json.data.status,
         });
@@ -1619,7 +1623,8 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
               Instruksi Pembayaran QRIS SumoPod
             </h3>
             <p style={{ fontSize: "12px", color: "var(--muted, #555F6D)", margin: "0 0 10px" }}>
-              Order: <b>{orderModal.orderId}</b> · Total: <b>Rp {orderModal.amount.toLocaleString("id-ID")}</b>
+              Order: <b>{orderModal.orderId}</b> · Total: <b>Rp {Math.round(orderModal.amount).toLocaleString("id-ID", { maximumFractionDigits: 0 })}</b>
+              {orderModal.fee && orderModal.fee > 0 ? ` (termasuk fee QRIS Rp ${Math.round(orderModal.fee).toLocaleString("id-ID", { maximumFractionDigits: 0 })})` : ""}
             </p>
 
             {/* STATUS BADGE */}

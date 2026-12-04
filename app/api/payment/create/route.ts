@@ -126,6 +126,9 @@ export async function POST(req: Request) {
     let paymentLinkUrl = "";
     let paymentId = "";
     let status: "pending" | "completed" = "pending";
+    let payableAmount = finalAmount;
+    let gatewayFee = 0;
+    let netAmount = finalAmount;
 
     if (finalAmount === 0 && appliedCoupon) {
       // Verified 100% server-side coupon from Redis
@@ -150,6 +153,21 @@ export async function POST(req: Request) {
             sumopodData.payment_link_url || `https://pay.sumopod.com/pay/${paymentId}`
           );
           status = sumopodData.status === "completed" ? "completed" : "pending";
+
+          const returnedAmount = Math.round(Number(sumopodData.amount));
+          const returnedFee = Math.round(Number(sumopodData.fee));
+          const returnedNet = Math.round(Number(sumopodData.net_amount));
+          if (Number.isFinite(returnedAmount) && returnedAmount >= finalAmount) {
+            payableAmount = returnedAmount;
+          }
+          if (Number.isFinite(returnedFee) && returnedFee >= 0) {
+            gatewayFee = returnedFee;
+          } else if (payableAmount > finalAmount) {
+            gatewayFee = payableAmount - finalAmount;
+          }
+          if (Number.isFinite(returnedNet) && returnedNet > 0) {
+            netAmount = returnedNet;
+          }
         } else {
           const errText = await sumopodRes.text();
           if (sumopod.allowSimulation) {
@@ -191,7 +209,9 @@ export async function POST(req: Request) {
     await savePayment({
       orderId,
       paymentId,
-      amount: finalAmount,
+      amount: payableAmount,
+      fee: gatewayFee,
+      netAmount,
       discountApplied,
       couponCode: appliedCoupon,
       status,
@@ -212,7 +232,9 @@ export async function POST(req: Request) {
       data: {
         orderId,
         paymentId,
-        amount: finalAmount,
+        amount: payableAmount,
+        fee: gatewayFee,
+        netAmount,
         basePrice,
         discountApplied,
         couponCode: appliedCoupon,

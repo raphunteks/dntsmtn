@@ -162,7 +162,9 @@ export async function GET(req: Request) {
       isPaid: false,
       status: payment.status || "pending",
       orderId: payment.orderId,
-      amount: payment.amount,
+      amount: Math.round(payment.amount),
+      fee: payment.fee ?? 0,
+      netAmount: payment.netAmount ?? Math.round(payment.amount),
       message: "Menunggu pembayaran QRIS dari pelanggan.",
     });
   } catch (err: unknown) {

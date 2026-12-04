@@ -72,6 +72,8 @@ export interface PaymentRecord {
   orderId: string;
   paymentId?: string;
   amount: number;
+  fee?: number;
+  netAmount?: number;
   discountApplied?: number;
   couponCode?: string;
   status: "pending" | "completed" | "failed" | "expired";
