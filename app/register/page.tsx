@@ -620,7 +620,7 @@ function RegisterPageContent() {
                   {/* NAMA LENGKAP */}
                   <div>
                     <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
-                      Nama Lengkap & Gelar
+                      Nama Lengkap
                     </label>
                     <div style={{ position: "relative" }}>
                       <User
@@ -639,7 +639,7 @@ function RegisterPageContent() {
                         required
                         value={name}
                         onChange={(e) => setName(e.target.value)}
-                        placeholder="drg. Nama Anda, Sp.Pros"
+                        placeholder="Nama Lengkap Anda"
                         style={{
                           width: "100%",
                           height: "44px",
@@ -1178,7 +1178,7 @@ function RegisterPageContent() {
               <form onSubmit={handleCreateOrder} style={{ display: "grid", gap: "14px" }}>
                 <div>
                   <label style={{ display: "block", fontSize: "13px", fontWeight: 700, marginBottom: "5px" }}>
-                    Nama Lengkap & Gelar
+                    Nama Lengkap
                   </label>
                   <div style={{ position: "relative" }}>
                     <User
@@ -1197,7 +1197,7 @@ function RegisterPageContent() {
                       required
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="drg. Nama Anda, Sp.Pros"
+                      placeholder="Nama Lengkap Anda"
                       style={{
                         width: "100%",
                         height: "46px",

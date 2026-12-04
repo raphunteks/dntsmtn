@@ -1929,7 +1929,7 @@ export default function AdminPage() {
                         required
                         value={newMemberForm.name}
                         onChange={(e) => setNewMemberForm({ ...newMemberForm, name: e.target.value })}
-                        placeholder="drg. Nama Member"
+                        placeholder="Nama Lengkap Member"
                         style={{
                           width: "100%",
                           padding: "9px 12px",
@@ -1950,7 +1950,7 @@ export default function AdminPage() {
                         required
                         value={newMemberForm.email}
                         onChange={(e) => setNewMemberForm({ ...newMemberForm, email: e.target.value })}
-                        placeholder="member@klinik.com"
+                        placeholder="member@email.com"
                         style={{
                           width: "100%",
                           padding: "9px 12px",
@@ -2196,15 +2196,15 @@ export default function AdminPage() {
                 05 Agent Workflow Orchestrator
               </h1>
               <p style={{ fontSize: "14px", color: "#555F6D", marginTop: "4px" }}>
-                Alur otomatisasi AI end-to-end: meracik formula prompt kedokteran gigi, memecah adegan SVG, menyelaraskan beat-sync Remotion, hingga render otomatis MP4 resolusi tinggi.
+                Alur otomatisasi AI end-to-end: meracik formula prompt video motion, memecah adegan SVG, menyelaraskan beat-sync Remotion, hingga render otomatis MP4 resolusi tinggi.
               </p>
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "14px" }}>
               {[
-                { step: "01", title: "Input Brief Dental", desc: "Formulir topik kasus, durasi (15s-60s), rasio video 9:16 atau 16:9, dan target audiens." },
+                { step: "01", title: "Input Brief Video", desc: "Formulir topik video, durasi (15s-60s), rasio video 9:16 atau 16:9, dan target audiens." },
                 { step: "02", title: "AI Script Generator", desc: "Google Gemini 1.5 Pro merumuskan naskah narasi edukasi per adegan dengan timecode." },
-                { step: "03", title: "Motion Choreography", desc: "Katalog 88 visual styles & kinetic typography dipilih sesuai tema klinis." },
+                { step: "03", title: "Motion Choreography", desc: "Katalog 88 visual styles & kinetic typography dipilih sesuai tema konten." },
                 { step: "04", title: "Remotion Composition", desc: "Engine React v2.3.0 menyusun transisi spring physics dan audio sync." },
                 { step: "05", title: "Render & Distribute", desc: "Output MP4 1080p 60fps diekspor langsung ke cloud storage dan portal member." },
               ].map((s) => (
@@ -2782,17 +2782,17 @@ export default function AdminPage() {
               Studio Creator Engine
             </div>
             <h2 style={{ fontSize: "22px", fontWeight: 800, color: "#1C2430", marginBottom: "6px" }}>
-              Buat Konten Dental Motion Baru
+              Buat Konten Motion Video Baru
             </h2>
             <p style={{ fontSize: "13.5px", color: "#555F6D", marginBottom: "20px" }}>
               Generator naskah & animasi gerak terintegrasi AI Google Gemini dan engine Remotion React.
             </p>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "18px" }}>
               <div style={{ background: "#FFFFFF", borderRadius: "16px", border: "2px solid #1C2430", padding: "20px", display: "grid", gap: "12px" }}>
-                <label style={{ fontSize: "13px", fontWeight: 800 }}>Topik Edukasi Gigi</label>
+                <label style={{ fontSize: "13px", fontWeight: 800 }}>Topik Video Motion</label>
                 <input
                   type="text"
-                  defaultValue="Mengapa Karang Gigi Harus Dibersihkan dengan Scaling?"
+                  defaultValue="Bagaimana Cara Kerja AI Mengubah Teks Jadi Video Motion?"
                   style={{ width: "100%", padding: "10px 14px", borderRadius: "10px", border: "2px solid #1C2430", fontWeight: 600 }}
                 />
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
@@ -2825,10 +2825,10 @@ export default function AdminPage() {
                 <h3 style={{ fontSize: "15px", fontWeight: 800, marginBottom: "8px" }}>Pratinjau Naskah & Adegan</h3>
                 <div style={{ background: "#FAF8F5", border: "1.5px solid #1C2430", borderRadius: "10px", padding: "12px", fontFamily: "var(--f-mono, monospace)", fontSize: "12px", color: "#334155", lineHeight: 1.6 }}>
                   [Adegan 1 · 00:00 - 00:04]<br/>
-                  Kamera zoom-in ke penumpukan kalkulus di tepi gingiva.<br/>
-                  Narasi: "Karang gigi itu bukan sekadar noda makanan..."<br/><br/>
+                  Kamera zoom-in ke kartu ide satu kalimat yang berubah menjadi storyboard animasi.<br/>
+                  Narasi: "Satu kalimat ide bisa langsung berubah jadi animasi profesional..."<br/><br/>
                   [Adegan 2 · 00:04 - 00:09]<br/>
-                  Ujung alat ultrasonic scaler bergetar memecah karang dengan partikel air.<br/>
+                  Elemen tipografi kinetik & ilustrasi vektor muncul berurutan mengikuti ketukan musik.<br/>
                   Beat-sync: Spring physics snappy easing (stiffness 180, damping 14).
                 </div>
               </div>
@@ -2853,9 +2853,9 @@ export default function AdminPage() {
             </p>
             <div style={{ display: "grid", gap: "12px" }}>
               {[
-                { title: "Edukasi Scaling Gigi (9:16)", progress: 100, status: "SELESAI", time: "2 menit lalu", duration: "0:30" },
-                { title: "Anatomi Saluran Akar (16:9)", progress: 74, status: "RENDERING (Frame 1340/1800)", time: "Sedang Berjalan", duration: "1:00" },
-                { title: "Bleaching vs Veneer (9:16)", progress: 0, status: "ANTREAN #1", time: "Menunggu Giliran", duration: "0:45" },
+                { title: "Explainer Cara Kerja AI (9:16)", progress: 100, status: "SELESAI", time: "2 menit lalu", duration: "0:30" },
+                { title: "Infografis Strategi Bisnis UMKM (16:9)", progress: 74, status: "RENDERING (Frame 1340/1800)", time: "Sedang Berjalan", duration: "1:00" },
+                { title: "Perbandingan 3 Gaya Visual Motion (9:16)", progress: 0, status: "ANTREAN #1", time: "Menunggu Giliran", duration: "0:45" },
               ].map((job, idx) => (
                 <div key={idx} style={{ background: "#FFFFFF", padding: "16px 20px", borderRadius: "14px", border: "2px solid #1C2430", display: "grid", gap: "8px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
@@ -2933,7 +2933,7 @@ export default function AdminPage() {
               {[
                 { platform: "TikTok & Reels (9:16)", res: "1080 x 1920 px", desc: "Safe area aman dari UI like & comment; font headline bold di sepertiga atas." },
                 { platform: "YouTube Landscape (16:9)", res: "1920 x 1080 px", desc: "Format standar materi kelas LMS dan video penjelasan komprehensif." },
-                { platform: "Instagram Square (1:1)", res: "1080 x 1080 px", desc: "Format karusel visual untuk feed klinik dan portofolio tindakan dokter gigi." },
+                { platform: "Instagram Square (1:1)", res: "1080 x 1080 px", desc: "Format karusel visual untuk feed media sosial, brand, dan portofolio kreator." },
               ].map((pl, idx) => (
                 <div key={idx} style={{ background: "#FFFFFF", padding: "18px", borderRadius: "16px", border: "2px solid #1C2430", boxShadow: "3px 3px 0px #1C2430" }}>
                   <div style={{ fontWeight: 800, fontSize: "15px", color: "#1C2430", marginBottom: "4px" }}>{pl.platform}</div>
@@ -3039,7 +3039,7 @@ export default function AdminPage() {
                 { id: "admin-members", name: "Member & Kantor Virtual", icon: Users, desc: "Direktori murid & 2D pixel virtual office" },
                 { id: "discounts", name: "Kupon Diskon SumoPod", icon: Tag, desc: "Atur kode kupon QRIS & persentase potongan" },
                 { id: "admin-licenses", name: "Lisensi & Device HWID", icon: Folder, desc: "Pantau aktivasi HWID desktop Mac & Windows" },
-                { id: "googleai", name: "Google AI Toolkit (Gemini 1.5 Pro)", icon: Sparkles, desc: "Generator script dental & formula prompt" },
+                { id: "googleai", name: "Google AI Toolkit (Gemini 1.5 Pro)", icon: Sparkles, desc: "Generator script video & formula prompt" },
                 { id: "telemetry", name: "Upstash Redis Telemetri", icon: Database, desc: "Status kluster database & sinkronisasi data" },
                 { id: "admin-system", name: "Sistem & Queue", icon: Server, desc: "Monitoring resource VPS, worker Remotion & antrean render" },
                 { id: "pricing", name: "Paket & Diskon Landing Page", icon: DollarSign, desc: "Atur harga normal, promo, diskon, dan checkout SumoPod" },

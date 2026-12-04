@@ -3,12 +3,26 @@ import { getPayment, savePayment, incrementDiscountUsage } from "@/lib/storage";
 import { getSumopodConfig } from "@/lib/redis";
 import { sendTransactionalEmail } from "@/lib/mailer";
 import { renderPaymentSuccessEmail } from "@/lib/email-templates";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const SAFE_ORDER_ID_REGEX = /^[A-Za-z0-9_-]{6,64}$/;
 const SAFE_PAYMENT_ID_REGEX = /^[A-Za-z0-9_-]{4,100}$/;
 
 export async function GET(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit("payment:status:ip", ip, 60, 60);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        {
+          ok: false,
+          isPaid: false,
+          message: "Terlalu banyak permintaan. Silakan coba lagi beberapa saat lagi.",
+        },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const orderId = (searchParams.get("orderId") || searchParams.get("order_id") || "").trim();
 
@@ -157,7 +171,7 @@ export async function GET(req: Request) {
       {
         ok: false,
         isPaid: false,
-        message: err instanceof Error ? err.message : "Terjadi kesalahan server.",
+        message: "Terjadi kesalahan internal server. Silakan coba lagi.",
       },
       { status: 500 }
     );

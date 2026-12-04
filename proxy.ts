@@ -2,8 +2,80 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { COOKIE_NAME, decodeSessionToken } from "@/lib/auth";
 
+const MUTATING_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
+
+function getAllowedHosts(request: NextRequest): Set<string> {
+  const allowed = new Set<string>();
+
+  const xForwardedHost = request.headers.get("x-forwarded-host");
+  if (xForwardedHost) {
+    const first = xForwardedHost.split(",")[0]?.trim().toLowerCase();
+    if (first) allowed.add(first);
+  }
+
+  const hostHeader = request.headers.get("host")?.trim().toLowerCase();
+  if (hostHeader) allowed.add(hostHeader);
+
+  const nextUrlHost = request.nextUrl.host?.trim().toLowerCase();
+  if (nextUrlHost) allowed.add(nextUrlHost);
+
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (siteUrl) {
+    try {
+      const siteHost = new URL(siteUrl).host.toLowerCase();
+      if (siteHost) {
+        allowed.add(siteHost);
+        if (siteHost.startsWith("www.")) {
+          allowed.add(siteHost.slice(4));
+        } else {
+          allowed.add(`www.${siteHost}`);
+        }
+      }
+    } catch {
+      // Ignore malformed NEXT_PUBLIC_SITE_URL
+    }
+  }
+
+  return allowed;
+}
+
+function isCsrfBlocked(request: NextRequest): boolean {
+  const origin = request.headers.get("origin")?.trim();
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const allowedHosts = getAllowedHosts(request);
+      return !allowedHosts.has(originHost);
+    } catch {
+      return true;
+    }
+  }
+
+  return secFetchSite === "cross-site";
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  // 0. Same-origin CSRF check on mutating /api/* routes (exempt server-to-server webhooks)
+  if (pathname === "/api" || pathname.startsWith("/api/")) {
+    const isWebhook =
+      pathname.startsWith("/api/webhooks/") || pathname === "/api/payment/webhook";
+
+    if (!isWebhook && MUTATING_METHODS.has(request.method.toUpperCase())) {
+      if (isCsrfBlocked(request)) {
+        return NextResponse.json(
+          { ok: false, message: "Forbidden: permintaan lintas-origin ditolak." },
+          { status: 403 }
+        );
+      }
+    }
+
+    return NextResponse.next();
+  }
+
   const token = request.cookies.get(COOKIE_NAME)?.value;
   const session = token ? decodeSessionToken(token) : null;
 
@@ -77,5 +149,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/kelas/:path*", "/login", "/registrasi"],
+  matcher: ["/api/:path*", "/admin/:path*", "/kelas/:path*", "/login", "/registrasi"],
 };

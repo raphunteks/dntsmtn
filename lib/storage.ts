@@ -411,7 +411,7 @@ export async function getMemberProfile(email: string): Promise<MemberProfile> {
     name: user?.name || (isAdmin ? "Superadmin" : cleanEmail.split("@")[0]),
     email: cleanEmail,
     phone: user?.phone || "",
-    profession: isAdmin ? "Superadmin Platform" : "Dokter Gigi & Motion Creator",
+    profession: isAdmin ? "Superadmin Platform" : "Kreator Konten & Motion",
     clinic: "",
     city: "",
     avatar: "",

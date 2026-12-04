@@ -236,8 +236,8 @@ export async function POST(req: Request) {
           name: existingPayment.customerName,
           email,
           phone: existingPayment.customerPhone,
-          profession: "Dokter Gigi & Motion Creator",
-          clinic: "Praktik Dokter Gigi",
+          profession: "Kreator Konten & Motion",
+          clinic: "",
           city: "Indonesia",
           memberId: `DWM-${year}-${Math.floor(1000 + Math.random() * 9000)}`,
           licenseType: "LIFETIME PRO · DENTSWEB REMOTION",
@@ -266,7 +266,7 @@ export async function POST(req: Request) {
   } catch (err: unknown) {
     console.error("Error handling SumoPod webhook:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Webhook Error" },
+      { ok: false, message: "Terjadi kesalahan internal server." },
       { status: 500 }
     );
   }

@@ -434,7 +434,7 @@ export default function MemberLmsPage() {
   const progressPercent = totalLessons > 0 ? Math.round((completedLessons.length / totalLessons) * 100) : 0;
 
   // Racik Prompt State
-  const [racikTopic, setRacikTopic] = useState("edukasi dental dan kesehatan gigi");
+  const [racikTopic, setRacikTopic] = useState("cara kerja teknologi AI untuk pemula");
   const [racikRatio, setRacikRatio] = useState<"16:9" | "9:16">("9:16");
   const [racikDuration, setRacikDuration] = useState("30s");
   const [racikTone, setRacikTone] = useState("Edukasi Elegan");
@@ -656,7 +656,7 @@ aturan:
                 DentsWeb Motion · Studio Member LMS
               </span>
               <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--muted, #6B7280)" }}>
-                Platform Belajar & Generator Prompt Motion Gigi
+                Platform Belajar & Generator Prompt Motion AI
               </span>
             </div>
           </div>
@@ -1896,7 +1896,7 @@ aturan:
         )}
 
         {/* ========================================================= */}
-        {/* TAB 9: AKUN SAYA & PENGATURAN PROFIL DENTAL              */}
+        {/* TAB 9: AKUN SAYA & PENGATURAN PROFIL MEMBER              */}
         {/* ========================================================= */}
         {activeTab === "akun" && (
           <div style={{ maxWidth: "1100px", margin: "0 auto", display: "grid", gap: "24px" }}>
@@ -1936,7 +1936,7 @@ aturan:
                     Pengaturan Profil & Akun Member
                   </h2>
                   <p style={{ fontSize: "14px", color: "var(--muted, #555F6D)", marginTop: "2px" }}>
-                    Kelola data identitas dokter/klinik, lisensi Lifetime Pro, sertifikat kelulusan, dan perangkat HWID.
+                    Kelola data identitas akun, profesi/brand, lisensi Lifetime Pro, sertifikat kelulusan, dan perangkat HWID.
                   </p>
                 </div>
               </div>
@@ -2243,21 +2243,21 @@ aturan:
                   <div style={{ display: "flex", alignItems: "center", gap: "10px", borderBottom: "1.5px solid var(--hair, rgba(28,36,48,0.12))", paddingBottom: "12px" }}>
                     <Settings style={{ width: "20px", height: "20px", color: "#1C2430" }} />
                     <h3 style={{ fontSize: "17px", fontWeight: 800, color: "var(--ink, #1C2430)" }}>
-                      Informasi Dokter & Praktik
+                      Informasi Profil & Profesi
                     </h3>
                   </div>
 
                   {/* NAMA LENGKAP */}
                   <div>
                     <label style={{ display: "block", fontSize: "13px", fontWeight: 800, marginBottom: "6px", color: "var(--ink, #1C2430)" }}>
-                      Nama Lengkap (Termasuk Gelar)
+                      Nama Lengkap
                     </label>
                     <input
                       type="text"
                       value={profile.name}
                       onChange={(e) => setProfile({ ...profile, name: e.target.value })}
                       required
-                      placeholder="drg. Nama Anda, Sp.Pros"
+                      placeholder="Nama Lengkap Anda"
                       style={{
                         width: "100%",
                         background: "var(--well, #FFFFFF)",
@@ -2323,13 +2323,13 @@ aturan:
                     </div>
                   </div>
 
-                  {/* PROFESI / SPESIALISASI */}
+                  {/* PROFESI / BIDANG KARYA */}
                   <div>
                     <label style={{ display: "block", fontSize: "13px", fontWeight: 800, marginBottom: "6px", color: "var(--ink, #1C2430)" }}>
-                      Profesi / Spesialisasi Dental
+                      Profesi / Bidang Karya
                     </label>
                     <select
-                      value={profile.profession}
+                      value={profile.profession || "Kreator Konten & Motion"}
                       onChange={(e) => setProfile({ ...profile, profession: e.target.value })}
                       style={{
                         width: "100%",
@@ -2343,32 +2343,45 @@ aturan:
                         outline: "none",
                       }}
                     >
-                      <option value="Dokter Gigi Umum & Kreator Dental Motion">Dokter Gigi Umum & Kreator Dental Motion</option>
-                      <option value="Dokter Gigi Umum (GP)">Dokter Gigi Umum (General Practitioner)</option>
-                      <option value="Spesialis Konservasi Gigi (Sp.KG)">Spesialis Konservasi Gigi (Sp.KG)</option>
-                      <option value="Spesialis Ortodonsia (Sp.Ort)">Spesialis Ortodonsia (Sp.Ort)</option>
-                      <option value="Spesialis Bedah Mulut & Maksilofasial (Sp.BMM)">Spesialis Bedah Mulut & Maksilofasial (Sp.BMM)</option>
-                      <option value="Spesialis Prostodonsia (Sp.Pros)">Spesialis Prostodonsia (Sp.Pros)</option>
-                      <option value="Spesialis Periodonsia (Sp.Perio)">Spesialis Periodonsia (Sp.Perio)</option>
-                      <option value="Spesialis Kedokteran Gigi Anak (Sp.KGA)">Spesialis Kedokteran Gigi Anak (Sp.KGA)</option>
-                      <option value="Spesialis Radiologi Kedokteran Gigi (Sp.RKG)">Spesialis Radiologi Kedokteran Gigi (Sp.RKG)</option>
-                      <option value="Residen / Mahasiswa PPDGS">Residen / Mahasiswa PPDGS</option>
-                      <option value="Koas Kedokteran Gigi / Mahasiswa FKG">Koas Kedokteran Gigi / Mahasiswa FKG</option>
-                      <option value="Owner / Manajer Klinik Gigi">Owner / Manajer Klinik Gigi</option>
+                      {profile.profession &&
+                        ![
+                          "Kreator Konten & Motion",
+                          "YouTuber / TikToker / Video Creator",
+                          "Pemilik Bisnis / UMKM / Brand Owner",
+                          "Pendidik / Guru / Dosen / Trainer",
+                          "Digital Marketer / Agensi Kreatif",
+                          "Freelancer / Video Editor / Desainer",
+                          "Profesional / Karyawan / Korporat",
+                          "Pelajar / Mahasiswa",
+                          "Tenaga Kesehatan / Medis",
+                          "Lainnya / Umum",
+                        ].includes(profile.profession) && (
+                          <option value={profile.profession}>{profile.profession}</option>
+                        )}
+                      <option value="Kreator Konten & Motion">Kreator Konten & Motion</option>
+                      <option value="YouTuber / TikToker / Video Creator">YouTuber / TikToker / Video Creator</option>
+                      <option value="Pemilik Bisnis / UMKM / Brand Owner">Pemilik Bisnis / UMKM / Brand Owner</option>
+                      <option value="Pendidik / Guru / Dosen / Trainer">Pendidik / Guru / Dosen / Trainer</option>
+                      <option value="Digital Marketer / Agensi Kreatif">Digital Marketer / Agensi Kreatif</option>
+                      <option value="Freelancer / Video Editor / Desainer">Freelancer / Video Editor / Desainer</option>
+                      <option value="Profesional / Karyawan / Korporat">Profesional / Karyawan / Korporat</option>
+                      <option value="Pelajar / Mahasiswa">Pelajar / Mahasiswa</option>
+                      <option value="Tenaga Kesehatan / Medis">Tenaga Kesehatan / Medis</option>
+                      <option value="Lainnya / Umum">Lainnya / Umum</option>
                     </select>
                   </div>
 
-                  {/* NAMA KLINIK & KOTA */}
+                  {/* NAMA BRAND / INSTANSI & KOTA */}
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "14px" }}>
                     <div>
                       <label style={{ display: "block", fontSize: "13px", fontWeight: 800, marginBottom: "6px", color: "var(--ink, #1C2430)" }}>
-                        Nama Klinik / Tempat Praktik
+                        Nama Brand / Organisasi / Instansi (Opsional)
                       </label>
                       <input
                         type="text"
                         value={profile.clinic}
                         onChange={(e) => setProfile({ ...profile, clinic: e.target.value })}
-                        placeholder="Nama Klinik / Tempat Praktik"
+                        placeholder="Nama Brand / Organisasi / Instansi (Opsional)"
                         style={{
                           width: "100%",
                           background: "var(--well, #FFFFFF)",
@@ -2385,7 +2398,7 @@ aturan:
 
                     <div>
                       <label style={{ display: "block", fontSize: "13px", fontWeight: 800, marginBottom: "6px", color: "var(--ink, #1C2430)" }}>
-                        Kota / Domisili Praktik
+                        Kota / Domisili
                       </label>
                       <input
                         type="text"

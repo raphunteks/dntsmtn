@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import {
   getMemberProfile,
   saveMemberProfile,
@@ -7,6 +8,26 @@ import {
 } from "@/lib/storage";
 import { verifyPassword, hashPassword } from "@/lib/auth";
 import { validatePasswordCriteria } from "@/lib/password-rules";
+
+const AVATAR_DATA_URL_REGEX = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_AVATAR_LENGTH = 2_800_000;
+const INVALID_AVATAR_MESSAGE =
+  "Format atau ukuran foto profil tidak valid (hanya PNG/JPG/WEBP maks 2MB).";
+
+const ProfileUpdateSchema = z.object({
+  name: z.string().trim().max(120, "Nama maksimal 120 karakter.").optional(),
+  phone: z.string().trim().max(32, "Nomor telepon maksimal 32 karakter.").optional(),
+  profession: z.string().trim().max(120, "Profesi maksimal 120 karakter.").optional(),
+  clinic: z.string().trim().max(120, "Instansi/studio maksimal 120 karakter.").optional(),
+  city: z.string().trim().max(100, "Kota maksimal 100 karakter.").optional(),
+  avatar: z
+    .string()
+    .refine(
+      (val) => val === "" || (val.length <= MAX_AVATAR_LENGTH && AVATAR_DATA_URL_REGEX.test(val)),
+      INVALID_AVATAR_MESSAGE
+    )
+    .optional(),
+});
 
 export async function GET() {
   const auth = await requireActiveSession();
@@ -18,7 +39,7 @@ export async function GET() {
   } catch (err: unknown) {
     console.error("Error in GET /api/member/profile:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal mengambil data profil." },
+      { ok: false, message: "Terjadi kesalahan internal server. Silakan coba lagi." },
       { status: 500 }
     );
   }
@@ -113,13 +134,30 @@ export async function POST(req: Request) {
       });
     }
 
+    const parsed = ProfileUpdateSchema.safeParse({
+      name,
+      phone,
+      profession,
+      clinic,
+      city,
+      avatar,
+    });
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      const message =
+        firstIssue?.path[0] === "avatar"
+          ? INVALID_AVATAR_MESSAGE
+          : firstIssue?.message || "Data profil tidak valid.";
+      return NextResponse.json({ ok: false, message }, { status: 400 });
+    }
+
     const updates: Parameters<typeof saveMemberProfile>[1] = {};
-    if (typeof name === "string") updates.name = name.trim();
-    if (typeof phone === "string") updates.phone = phone.trim();
-    if (typeof profession === "string") updates.profession = profession.trim();
-    if (typeof clinic === "string") updates.clinic = clinic.trim();
-    if (typeof city === "string") updates.city = city.trim();
-    if (typeof avatar === "string") updates.avatar = avatar;
+    if (parsed.data.name !== undefined) updates.name = parsed.data.name;
+    if (parsed.data.phone !== undefined) updates.phone = parsed.data.phone;
+    if (parsed.data.profession !== undefined) updates.profession = parsed.data.profession;
+    if (parsed.data.clinic !== undefined) updates.clinic = parsed.data.clinic;
+    if (parsed.data.city !== undefined) updates.city = parsed.data.city;
+    if (parsed.data.avatar !== undefined) updates.avatar = parsed.data.avatar;
 
     const updated = await saveMemberProfile(email, updates);
 
@@ -139,7 +177,7 @@ export async function POST(req: Request) {
   } catch (err: unknown) {
     console.error("Error in POST /api/member/profile:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal menyimpan data profil." },
+      { ok: false, message: "Terjadi kesalahan internal server. Silakan coba lagi." },
       { status: 500 }
     );
   }

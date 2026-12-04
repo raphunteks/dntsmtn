@@ -9,9 +9,19 @@ import {
 } from "@/lib/auth";
 import { findUserByEmail } from "@/lib/storage";
 import { verifyTurnstileToken, getClientIpFromRequest } from "@/lib/turnstile";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const ipRl = await checkRateLimit("auth:login:ip", ip, 12, 900);
+    if (!ipRl.allowed) {
+      return NextResponse.json(
+        { ok: false, message: "Terlalu banyak permintaan. Silakan coba lagi beberapa saat lagi." },
+        { status: 429, headers: { "Retry-After": String(ipRl.retryAfterSec) } }
+      );
+    }
+
     const body = await req.json();
     const email = typeof body?.email === "string" ? body.email : "";
     const password = typeof body?.password === "string" ? body.password : "";
@@ -38,6 +48,14 @@ export async function POST(req: Request) {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const emailRl = await checkRateLimit("auth:login:email", cleanEmail, 10, 900);
+    if (!emailRl.allowed) {
+      return NextResponse.json(
+        { ok: false, message: "Terlalu banyak permintaan. Silakan coba lagi beberapa saat lagi." },
+        { status: 429, headers: { "Retry-After": String(emailRl.retryAfterSec) } }
+      );
+    }
+
     const adminAccount = isAdminEmail(cleanEmail);
 
     if (loginRole === "superadmin" && !adminAccount) {
@@ -107,9 +125,9 @@ export async function POST(req: Request) {
     setSessionCookie(res, token);
     return res;
   } catch (err: unknown) {
-    const errorMessage = err instanceof Error ? err.message : "Terjadi kesalahan server internal.";
+    console.error("Error in POST /api/auth/login:", err);
     return NextResponse.json(
-      { ok: false, message: errorMessage },
+      { ok: false, message: "Terjadi kesalahan internal server. Silakan coba lagi." },
       { status: 500 }
     );
   }

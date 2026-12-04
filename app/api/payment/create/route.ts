@@ -5,6 +5,7 @@ import { getSumopodConfig } from "@/lib/redis";
 import { validateDiscount, savePayment } from "@/lib/storage";
 import { getCmsDataAsync } from "@/lib/db";
 import { verifyTurnstileToken, getClientIpFromRequest } from "@/lib/turnstile";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const CreatePaymentSchema = z.object({
   name: z
@@ -39,6 +40,15 @@ const CreatePaymentSchema = z.object({
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit("payment:create:ip", ip, 15, 600);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { ok: false, message: "Terlalu banyak permintaan. Silakan coba lagi beberapa saat lagi." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const rawBody = await req.json();
     const parsed = CreatePaymentSchema.safeParse(rawBody);
     if (!parsed.success) {
@@ -213,7 +223,7 @@ export async function POST(req: Request) {
   } catch (err: unknown) {
     console.error("Error in POST /api/payment/create:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal memproses pembayaran." },
+      { ok: false, message: "Terjadi kesalahan internal server. Silakan coba lagi." },
       { status: 500 }
     );
   }

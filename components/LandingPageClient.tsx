@@ -1214,11 +1214,11 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
                   <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "grid", gap: "12px", fontSize: "13.5px" }}>
                     {[
                       "Kelas: 25 video lesson berurutan + progres tersimpan",
-                      "88 gaya Galeri Visual Dental + 7 Resep Gaya dengan prompt revisinya",
-                      "Mode Cerita untuk edukasi klinis dan seri bersambung",
+                      "88 gaya Galeri Visual Motion + 7 Resep Gaya dengan prompt revisinya",
+                      "Mode Cerita untuk edukasi visual dan seri bersambung",
                       "Skill DentsWeb Motion siap pasang ke AI Agent & Claude Code",
-                      "Racik Prompt, 56 Prompt Vault & Kamus Motion Gigi",
-                      "Revisi Sampai Puas (6 video) + studi kasus dental",
+                      "Racik Prompt, 56 Prompt Vault & Kamus Motion Grafis",
+                      "Revisi Sampai Puas (6 video) + studi kasus nyata",
                       "Akses selamanya + update gratis",
                     ].map((feat, i) => (
                       <li key={i} style={{ display: "flex", alignItems: "center", gap: "10px", color: "var(--ink, #1C2430)" }}>
@@ -1264,7 +1264,7 @@ export function LandingPageClient({ initialData }: { initialData: CmsData }) {
                       <span>Rp {(data.pricing?.salePrice || 149000).toLocaleString("id-ID")}</span>
                     </div>
                     <div style={{ fontSize: "12px", color: "var(--muted, #6B7280)", marginTop: "2px" }}>
-                      Kelas Dental Motion + 88 Gaya + Remotion Engine
+                      Kelas DentsWeb Motion + 88 Gaya + Remotion Engine
                     </div>
 
                     {discountApplied?.valid && (

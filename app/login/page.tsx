@@ -698,7 +698,7 @@ function LoginPageContent() {
             </h2>
 
             <p style={{ color: "#94A3B8", fontSize: "15px", lineHeight: 1.6, marginBottom: "28px" }}>
-              Platform generasi berikutnya untuk edukasi kedokteran gigi dan motion graphics bertenaga AI.
+              Platform generasi berikutnya untuk produksi video edukasi, konten kreator, dan motion graphics bertenaga AI.
               Terhubung langsung ke basis data cloud terenkripsi.
             </p>
 

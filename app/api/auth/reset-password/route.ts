@@ -4,9 +4,19 @@ import { validatePasswordCriteria } from "@/lib/password-rules";
 import { consumePasswordResetToken, findUserByEmail, saveUser } from "@/lib/storage";
 import { sendTransactionalEmail } from "@/lib/mailer";
 import { renderPasswordChangedEmail } from "@/lib/email-templates";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit("auth:reset:ip", ip, 10, 900);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { ok: false, message: "Terlalu banyak permintaan. Silakan coba lagi beberapa saat lagi." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await req.json();
     const token = typeof body?.token === "string" ? body.token.trim() : "";
     const password = typeof body?.password === "string" ? body.password : "";
@@ -83,7 +93,7 @@ export async function POST(req: Request) {
   } catch (err: unknown) {
     console.error("Error in POST /api/auth/reset-password:", err);
     return NextResponse.json(
-      { ok: false, message: "Gagal memperbarui kata sandi." },
+      { ok: false, message: "Terjadi kesalahan internal server. Silakan coba lagi." },
       { status: 500 }
     );
   }

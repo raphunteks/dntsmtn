@@ -12,12 +12,12 @@ interface VirtualPixelOfficeProps {
 
 // Color palette for pixel art sprites
 const SCRUB_COLORS = [
-  { coat: "#F8FAFC", pants: "#0F172A", hair: "#1E293B", badge: "Dokter Gigi" },
-  { coat: "#0284C7", pants: "#0369A1", hair: "#78350F", badge: "Spesialis Ortho" },
-  { coat: "#059669", pants: "#047857", hair: "#1F2937", badge: "Spesialis Konservasi" },
-  { coat: "#DB2777", pants: "#BE185D", hair: "#9A3412", badge: "Spesialis Pedo" },
-  { coat: "#0D9488", pants: "#0F766E", hair: "#111827", badge: "Spesialis Bedah" },
-  { coat: "#7C3AED", pants: "#6D28D9", hair: "#374151", badge: "Koas FKG" },
+  { coat: "#F8FAFC", pants: "#0F172A", hair: "#1E293B", badge: "Motion Creator" },
+  { coat: "#0284C7", pants: "#0369A1", hair: "#78350F", badge: "Storyteller" },
+  { coat: "#059669", pants: "#047857", hair: "#1F2937", badge: "Brand & UMKM" },
+  { coat: "#DB2777", pants: "#BE185D", hair: "#9A3412", badge: "Edukator" },
+  { coat: "#0D9488", pants: "#0F766E", hair: "#111827", badge: "Visual Artist" },
+  { coat: "#7C3AED", pants: "#6D28D9", hair: "#374151", badge: "Studio Member" },
 ];
 
 export function VirtualPixelOffice({ learners: initialLearners, onRefresh }: VirtualPixelOfficeProps) {
@@ -87,7 +87,7 @@ export function VirtualPixelOffice({ learners: initialLearners, onRefresh }: Vir
               </span>
             </div>
             <p style={{ fontSize: "13px", color: "var(--muted, #555F6D)", margin: "2px 0 0" }}>
-              Monitoring aktivitas dokter & murid yang sedang online, belajar, dan meracik video di platform LMS DentsWeb.
+              Monitoring aktivitas member & kreator yang sedang online, belajar, dan meracik video di platform LMS DentsWeb.
             </p>
           </div>
         </div>
@@ -95,7 +95,7 @@ export function VirtualPixelOffice({ learners: initialLearners, onRefresh }: Vir
         {/* METRIC PILLS */}
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
           <span style={{ background: "#C3F53C", border: "1.5px solid #1C2430", padding: "4px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: 800 }}>
-            {learners.length} Dokter Online
+            {learners.length} Member Online
           </span>
           <span style={{ background: "#5CE1E6", border: "1.5px solid #1C2430", padding: "4px 10px", borderRadius: "8px", fontSize: "12px", fontWeight: 800 }}>
             {renderingCount} Sedang Render
@@ -157,7 +157,7 @@ export function VirtualPixelOffice({ learners: initialLearners, onRefresh }: Vir
               DENTSWEB HQ
             </span>
             <span style={{ fontSize: "12px", fontWeight: 800, color: "#1C2430" }}>
-              [PRODUKSI MOTION GIGI V2.3.0] · UPSTASH REDIS CLUSTER: CONNECTED
+              [DENTSWEB MOTION STUDIO V2.3.0] · UPSTASH REDIS CLUSTER: CONNECTED
             </span>
           </div>
 

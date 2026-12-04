@@ -8,6 +8,7 @@ import {
 import { sendTransactionalEmail } from "@/lib/mailer";
 import { renderPasswordResetEmail } from "@/lib/email-templates";
 import { verifyTurnstileToken, getClientIpFromRequest } from "@/lib/turnstile";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GENERIC_SUCCESS_MESSAGE =
@@ -15,6 +16,15 @@ const GENERIC_SUCCESS_MESSAGE =
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit("auth:forgot:ip", ip, 5, 900);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { ok: false, message: "Terlalu banyak permintaan. Silakan coba lagi beberapa saat lagi." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await req.json();
     const rawEmail = typeof body?.email === "string" ? body.email.trim() : "";
     const turnstileToken =
@@ -70,7 +80,7 @@ export async function POST(req: Request) {
   } catch (err: unknown) {
     console.error("Error in POST /api/auth/forgot-password:", err);
     return NextResponse.json(
-      { ok: false, message: "Gagal memproses permintaan pemulihan kata sandi." },
+      { ok: false, message: "Terjadi kesalahan internal server. Silakan coba lagi." },
       { status: 500 }
     );
   }

@@ -20,9 +20,19 @@ import { getSumopodConfig } from "@/lib/redis";
 import { sendTransactionalEmail } from "@/lib/mailer";
 import { renderWelcomeMemberEmail } from "@/lib/email-templates";
 import { verifyTurnstileToken, getClientIpFromRequest } from "@/lib/turnstile";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const rl = await checkRateLimit("auth:register:ip", ip, 10, 900);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { ok: false, message: "Terlalu banyak permintaan. Silakan coba lagi beberapa saat lagi." },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+      );
+    }
+
     const body = await req.json();
     const name = typeof body?.name === "string" ? body.name : "";
     const email = typeof body?.email === "string" ? body.email : "";
@@ -244,8 +254,8 @@ export async function POST(req: Request) {
         name: savedUser.name,
         email: cleanEmail,
         phone: savedUser.phone,
-        profession: "Dokter Gigi & Motion Creator",
-        clinic: "Praktik Dokter Gigi",
+        profession: "Kreator Konten & Motion",
+        clinic: "",
         city: "Indonesia",
         memberId: `DWM-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
         licenseType: "LIFETIME PRO · DENTSWEB REMOTION",
@@ -292,7 +302,7 @@ export async function POST(req: Request) {
   } catch (err: unknown) {
     console.error("Error in POST /api/auth/register:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal mendaftarkan akun." },
+      { ok: false, message: "Terjadi kesalahan internal server. Silakan coba lagi." },
       { status: 500 }
     );
   }

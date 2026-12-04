@@ -85,14 +85,16 @@ export async function GET() {
   let adbAvailable = false;
   let adbDevicesOutput = "";
 
-  try {
-    const { stdout } = await execAsync("adb devices 2>/dev/null || which adb 2>/dev/null || echo ''");
-    adbDevicesOutput = stdout.trim();
-    if (adbDevicesOutput.length > 0) {
-      adbAvailable = true;
+  if (process.env.ENABLE_LOCAL_ADB === "true") {
+    try {
+      const { stdout } = await execAsync("adb devices 2>/dev/null || which adb 2>/dev/null || echo ''");
+      adbDevicesOutput = stdout.trim();
+      if (adbDevicesOutput.length > 0) {
+        adbAvailable = true;
+      }
+    } catch {
+      adbAvailable = false;
     }
-  } catch {
-    adbAvailable = false;
   }
 
   // Detected device specs
@@ -378,7 +380,10 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: false, error: "Action tidak dikenal." }, { status: 400 });
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ ok: false, error: errorMsg }, { status: 500 });
+    console.error("Error in POST /api/google-ai:", err);
+    return NextResponse.json(
+      { ok: false, error: "Terjadi kesalahan internal server. Silakan coba lagi." },
+      { status: 500 }
+    );
   }
 }
