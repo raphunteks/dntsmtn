@@ -2,9 +2,17 @@ import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { NextResponse } from "next/server";
-import { redis, REDIS_KEYS, getSumopodConfig } from "./redis";
+import { redis, REDIS_KEYS, getSumopodConfig, isRedisConfigured } from "./redis";
 import { isAdminEmail, requireAuth, type SessionPayload } from "./auth";
-import type { ModuleItem, StyleItem, PromptItem, KamusItem, EffectItem, UpdateItem } from "@/data/lms-data";
+import {
+  lmsUpdates,
+  type ModuleItem,
+  type StyleItem,
+  type PromptItem,
+  type KamusItem,
+  type EffectItem,
+  type UpdateItem,
+} from "@/data/lms-data";
 
 export interface MemberProgress {
   email: string;
@@ -295,6 +303,19 @@ export async function getDictionary(): Promise<KamusItem[]> {
   return readLocalStore().dictionary || [];
 }
 
+export async function saveDictionary(items: KamusItem[]): Promise<boolean> {
+  const local = readLocalStore();
+  local.dictionary = items;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.DICTIONARY, items);
+  } catch (err) {
+    console.warn("Upstash Redis write dictionary failed:", err instanceof Error ? err.message : err);
+  }
+  return true;
+}
+
 // ============================================================================
 // 5. VFX
 // ============================================================================
@@ -308,6 +329,51 @@ export async function getVfx(): Promise<EffectItem[]> {
     console.warn("Upstash Redis getVfx fallback to local:", err instanceof Error ? err.message : err);
   }
   return readLocalStore().vfx || [];
+}
+
+export async function saveVfx(items: EffectItem[]): Promise<boolean> {
+  const local = readLocalStore();
+  local.vfx = items;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.VFX, items);
+  } catch (err) {
+    console.warn("Upstash Redis write vfx failed:", err instanceof Error ? err.message : err);
+  }
+  return true;
+}
+
+// ============================================================================
+// 5B. LMS UPDATES / CHANGELOG
+// ============================================================================
+export async function getUpdates(): Promise<UpdateItem[]> {
+  try {
+    const remote = await redis.get<UpdateItem[]>(REDIS_KEYS.UPDATES);
+    if (remote && Array.isArray(remote)) {
+      return remote;
+    }
+  } catch (err) {
+    console.warn("Upstash Redis getUpdates fallback to local:", err instanceof Error ? err.message : err);
+  }
+  const local = readLocalStore();
+  if (Array.isArray(local.updates) && local.updates.length > 0) {
+    return local.updates;
+  }
+  return lmsUpdates;
+}
+
+export async function saveUpdates(items: UpdateItem[]): Promise<boolean> {
+  const local = readLocalStore();
+  local.updates = items;
+  writeLocalStore(local);
+
+  try {
+    await redis.set(REDIS_KEYS.UPDATES, items);
+  } catch (err) {
+    console.warn("Upstash Redis write updates failed:", err instanceof Error ? err.message : err);
+  }
+  return true;
 }
 
 // ============================================================================
@@ -470,6 +536,23 @@ export async function saveMemberProfile(
   }
 
   return updated;
+}
+
+export async function resetMemberDeviceSlot(email: string, deviceId: string): Promise<MemberProfile> {
+  const current = await getMemberProfile(email);
+  const updatedDevices = current.devices.map((dev) =>
+    dev.id === deviceId
+      ? {
+          ...dev,
+          deviceName: "Slot Perangkat (Tersedia)",
+          os: "Belum Ditautkan",
+          browser: "Siap ditautkan dari perangkat baru",
+          lastActive: "-",
+          isCurrent: false,
+        }
+      : dev
+  );
+  return saveMemberProfile(email, { devices: updatedDevices });
 }
 
 // ============================================================================
@@ -767,6 +850,20 @@ export async function savePayment(payment: PaymentRecord): Promise<PaymentRecord
 
   try {
     await redis.set(REDIS_KEYS.PAYMENTS(payment.orderId), payment);
+    try {
+      const existingIndex = await redis.get<string[]>(REDIS_KEYS.PAYMENT_INDEX);
+      const currentIds = Array.isArray(existingIndex) ? existingIndex : [];
+      const nextIndex = [
+        payment.orderId,
+        ...currentIds.filter((id) => typeof id === "string" && id !== payment.orderId),
+      ].slice(0, 300);
+      await redis.set(REDIS_KEYS.PAYMENT_INDEX, nextIndex);
+    } catch (indexErr) {
+      console.warn(
+        "Upstash Redis savePayment index update warning:",
+        indexErr instanceof Error ? indexErr.message : indexErr
+      );
+    }
   } catch (err) {
     console.warn("Upstash Redis savePayment failed:", err instanceof Error ? err.message : err);
   }
@@ -783,6 +880,85 @@ export async function getPayment(orderId: string): Promise<PaymentRecord | null>
   const local = readLocalStore();
   const payments = local.payments || {};
   return payments[orderId] || null;
+}
+
+export async function getAllPayments(): Promise<PaymentRecord[]> {
+  const byOrderId = new Map<string, PaymentRecord>();
+
+  const local = readLocalStore();
+  if (local.payments) {
+    for (const record of Object.values(local.payments)) {
+      if (record && record.orderId) {
+        byOrderId.set(record.orderId, record);
+      }
+    }
+  }
+
+  if (isRedisConfigured()) {
+    const keySet = new Set<string>();
+
+    try {
+      const indexedIds = await redis.get<string[]>(REDIS_KEYS.PAYMENT_INDEX);
+      if (Array.isArray(indexedIds)) {
+        for (const orderId of indexedIds) {
+          if (typeof orderId === "string" && orderId.trim()) {
+            keySet.add(REDIS_KEYS.PAYMENTS(orderId.trim()));
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(
+        "Upstash Redis getAllPayments index read failed:",
+        err instanceof Error ? err.message : err
+      );
+    }
+
+    try {
+      const discoveredKeys = await redis.keys("dentsweb:payments:DWM-*");
+      if (Array.isArray(discoveredKeys)) {
+        for (const key of discoveredKeys.slice(0, 200)) {
+          if (typeof key === "string" && key !== REDIS_KEYS.PAYMENT_INDEX) {
+            keySet.add(key);
+          }
+        }
+      }
+    } catch (err) {
+      console.warn(
+        "Upstash Redis getAllPayments keys scan failed:",
+        err instanceof Error ? err.message : err
+      );
+    }
+
+    const keys = Array.from(keySet);
+    if (keys.length > 0) {
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < keys.length; i += CHUNK_SIZE) {
+        const chunk = keys.slice(i, i + CHUNK_SIZE);
+        try {
+          const records = await redis.mget<(PaymentRecord | null)[]>(...chunk);
+          if (Array.isArray(records)) {
+            for (const record of records) {
+              if (record && record.orderId) {
+                byOrderId.set(record.orderId, record);
+              }
+            }
+          }
+        } catch (err) {
+          console.warn(
+            "Upstash Redis getAllPayments mget failed:",
+            err instanceof Error ? err.message : err
+          );
+        }
+      }
+    }
+  }
+
+  return Array.from(byOrderId.values()).sort((a, b) => {
+    const timeA = Date.parse(a.createdAt || "") || 0;
+    const timeB = Date.parse(b.createdAt || "") || 0;
+    if (timeB !== timeA) return timeB - timeA;
+    return (b.createdAt || "").localeCompare(a.createdAt || "");
+  });
 }
 
 // ============================================================================

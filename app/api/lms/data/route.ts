@@ -5,6 +5,7 @@ import {
   getPrompts,
   getDictionary,
   getVfx,
+  getUpdates,
   getMemberProgress,
   requireActiveSession,
   recordOnlineLearner,
@@ -27,12 +28,13 @@ export async function GET() {
       currentActivity: "Aktif di Studio LMS",
     }).catch(() => {});
 
-    const [curriculum, styles, prompts, dictionary, vfx, progress] = await Promise.all([
+    const [curriculum, styles, prompts, dictionary, vfx, updates, progress] = await Promise.all([
       getCurriculum(),
       getStyles(),
       getPrompts(),
       getDictionary(),
       getVfx(),
+      getUpdates(),
       getMemberProgress(email),
     ]);
 
@@ -44,6 +46,7 @@ export async function GET() {
         prompts,
         dictionary,
         vfx,
+        updates,
         progress,
         user: {
           email,
@@ -55,7 +58,7 @@ export async function GET() {
   } catch (err) {
     console.error("Error fetching LMS data:", err);
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Internal Error" },
+      { ok: false, message: "Gagal memuat data LMS.", error: "Gagal memuat data LMS." },
       { status: 500 }
     );
   }

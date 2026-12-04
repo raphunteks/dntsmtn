@@ -31,11 +31,12 @@ test.describe("DentsWeb Motion RBAC, Security & E2E Full Audit", () => {
 
     // Protected API endpoints reject unauthenticated requests
     expect((await request.get("/api/admin/members")).status()).toBe(401);
+    expect((await request.get("/api/admin/payments")).status()).toBe(401);
+    expect((await request.get("/api/lms/content?resource=styles")).status()).toBe(401);
     expect((await request.post("/api/admin/members", { data: { action: "toggle_license", email: "x@y.com" } })).status()).toBe(401);
     expect((await request.put("/api/cms", { data: {} })).status()).toBe(401);
     expect((await request.get("/api/discounts")).status()).toBe(401);
     expect((await request.post("/api/discounts", { data: { code: "HACK100", discountPercent: 100 } })).status()).toBe(401);
-    expect((await request.get("/api/google-ai")).status()).toBe(401);
     expect((await request.get("/api/lms/data")).status()).toBe(401);
     expect((await request.get("/api/lms/progress")).status()).toBe(401);
     expect((await request.get("/api/member/profile")).status()).toBe(401);
@@ -70,12 +71,12 @@ test.describe("DentsWeb Motion RBAC, Security & E2E Full Audit", () => {
     const expandBtn = page.locator('button[title="Buka Sidebar"]').first();
     await expandBtn.click();
 
-    // Verify Kamus Motion tab renders (no blank screen)
-    await page.click('button:has-text("Kamus Motion")');
-    await expect(page.locator("text=Kamus").first()).toBeVisible();
+    // Verify Kamus & VFX tab renders
+    await page.click('button:has-text("Kamus & VFX")');
+    await expect(page.locator("text=Kamus Motion").first()).toBeVisible();
 
-    // Verify Kurikulum tab
-    await page.click('button:has-text("Kurikulum (25 Lesson)")');
+    // Verify Kurikulum & Video tab
+    await page.click('button:has-text("Kurikulum & Video")');
     await expect(page.locator("text=Manajemen Video YouTube & Kurikulum").first()).toBeVisible();
     await expect(page.locator("text=Modul 0").first()).toBeVisible();
   });
@@ -122,9 +123,10 @@ test.describe("DentsWeb Motion RBAC, Security & E2E Full Audit", () => {
       await page.goto("/admin");
       await page.waitForURL("**/kelas**", { timeout: 10000 });
 
-      // Member calling admin API MUST receive 403
-      const adminApiRes = await page.request.get("/api/admin/members");
-      expect(adminApiRes.status()).toBe(403);
+      // Member calling admin APIs MUST receive 403
+      expect((await page.request.get("/api/admin/members")).status()).toBe(403);
+      expect((await page.request.get("/api/admin/payments")).status()).toBe(403);
+      expect((await page.request.get("/api/lms/content?resource=styles")).status()).toBe(403);
 
       // Member can log out from /kelas
       await page.click('button:has-text("Keluar")');

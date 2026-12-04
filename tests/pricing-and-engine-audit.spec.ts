@@ -4,7 +4,7 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
 
 test.describe("Paket & Diskon Realtime Sync & Engine Desktop Audit", () => {
-  test("1. Audit Sidebar: ENGINE DESKTOP removed; Lisensi & Paket in ADMINISTRASI", async ({ page }) => {
+  test("1. Audit Sidebar: 10 real Superadmin tabs present; zero dummy tabs remain", async ({ page }) => {
     test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, "ADMIN_EMAIL/ADMIN_PASSWORD not set in .env.local");
 
     await page.goto("/login?role=admin");
@@ -17,10 +17,34 @@ test.describe("Paket & Diskon Realtime Sync & Engine Desktop Audit", () => {
     await page.waitForURL("**/admin", { timeout: 10000 });
     await expect(page.locator("aside")).toBeVisible();
 
-    await expect(page.locator("text=ENGINE DESKTOP")).toHaveCount(0);
-    await expect(page.locator("text=Remotion Desktop Sync")).toHaveCount(0);
-    await expect(page.locator('button:has-text("Lisensi & Device HWID")')).toBeVisible();
-    await expect(page.locator('button:has-text("Paket & Diskon")')).toBeVisible();
+    // Legacy & dummy tabs must be gone
+    for (const removed of [
+      "ENGINE DESKTOP",
+      "Buat Konten",
+      "Sosial Media",
+      "10 Studio Presets",
+      "Pipeline Orchestrator",
+      "Sistem & Queue",
+      "Google AI Toolkit",
+    ]) {
+      await expect(page.locator(`aside button:has-text("${removed}")`)).toHaveCount(0);
+    }
+
+    // All 10 blueprint tabs must be visible
+    for (const tabLabel of [
+      "Beranda",
+      "Kurikulum & Video",
+      "88 Styles Lab",
+      "Prompts Vault",
+      "Kamus & VFX",
+      "Changelog & Update",
+      "Member & Kantor Virtual",
+      "Transaksi & Kupon",
+      "Landing CMS (Harga & FAQ)",
+      "Sistem & Integrasi",
+    ]) {
+      await expect(page.locator(`aside button:has-text("${tabLabel}")`).first()).toBeVisible();
+    }
   });
 
   test("2. Realtime Synchronization of Paket & Diskon between Admin Dashboard and Landing Page", async ({ page }) => {
@@ -34,7 +58,7 @@ test.describe("Paket & Diskon Realtime Sync & Engine Desktop Audit", () => {
     await page.click('button[type="submit"]');
     await page.waitForURL("**/admin", { timeout: 10000 });
 
-    await page.click('button:has-text("Paket & Diskon")');
+    await page.click('aside button:has-text("Landing CMS (Harga & FAQ)")');
     await expect(page.locator("text=Paket & Diskon Landing Page").first()).toBeVisible();
 
     const testNormalPrice = "5699000";

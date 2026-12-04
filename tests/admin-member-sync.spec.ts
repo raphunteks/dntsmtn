@@ -1,0 +1,87 @@
+import { test, expect } from "@playwright/test";
+
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || "";
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+
+test.describe("10-Tab Superadmin <-> Member LMS Live Sync E2E", () => {
+  test("1. Superadmin navigates all 10 real tabs without errors", async ({ page }) => {
+    test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, "ADMIN_EMAIL/ADMIN_PASSWORD not set in .env.local");
+
+    await page.goto("/login?role=admin");
+    await page.waitForLoadState("networkidle");
+    await page.fill('input[type="email"]', ADMIN_EMAIL);
+    await page.fill('input[type="password"]', ADMIN_PASSWORD);
+    await page.click('button[type="submit"]');
+    await page.waitForURL("**/admin", { timeout: 20000 });
+
+    const tabChecks: Array<[string, string]> = [
+      ["Kurikulum & Video", "Manajemen Video YouTube & Kurikulum"],
+      ["88 Styles Lab", "Katalog Gaya Visual"],
+      ["Prompts Vault", "Prompts Vault"],
+      ["Kamus & VFX", "Kamus Motion"],
+      ["Changelog & Update", "Riwayat Rilis & Pembaruan"],
+      ["Member & Kantor Virtual", "Member, Kantor Virtual & Device HWID"],
+      ["Transaksi & Kupon", "Transaksi QRIS SumoPod"],
+      ["Landing CMS (Harga & FAQ)", "Paket & Diskon Landing Page"],
+      ["Sistem & Integrasi", "Upstash Redis"],
+      ["Beranda", "DentsWeb Studio"],
+    ];
+
+    for (const [label, expectedText] of tabChecks) {
+      await page.click(`aside button:has-text("${label}")`);
+      await expect(page.locator(`text=${expectedText}`).first()).toBeVisible({ timeout: 8000 });
+    }
+  });
+
+  test("2. Superadmin CRUD on Changelog & Update syncs live to Member /kelas", async ({ page, request }) => {
+    test.skip(!ADMIN_EMAIL || !ADMIN_PASSWORD, "ADMIN_EMAIL/ADMIN_PASSWORD not set in .env.local");
+
+    const loginRes = await request.post("/api/auth/login", {
+      data: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, loginRole: "superadmin" },
+    });
+    expect(loginRes.ok()).toBeTruthy();
+
+    const uniqueTitle = `E2E Sync Release ${Date.now()}`;
+    let createdId = "";
+
+    try {
+      const upsertRes = await request.put("/api/lms/content", {
+        data: {
+          resource: "updates",
+          action: "upsert",
+          item: {
+            date: "2026-12-04",
+            tag: "E2E · TEST",
+            title: uniqueTitle,
+            description: "Verifikasi sinkronisasi real-time dari Superadmin ke Member LMS.",
+          },
+        },
+      });
+      expect(upsertRes.ok()).toBeTruthy();
+      const upsertJson = await upsertRes.json();
+      const created = (upsertJson.data || []).find((u: { title: string }) => u.title === uniqueTitle);
+      expect(created?.id).toBeTruthy();
+      createdId = created.id;
+
+      // Verify /kelas receives the live update via Superadmin preview or member view
+      await page.goto("/login?role=admin");
+      await page.waitForLoadState("networkidle");
+      await page.fill('input[type="email"]', ADMIN_EMAIL);
+      await page.fill('input[type="password"]', ADMIN_PASSWORD);
+      await page.click('button[type="submit"]');
+      await page.waitForURL("**/admin", { timeout: 20000 });
+
+      await page.goto("/kelas");
+      await page.waitForLoadState("networkidle");
+      await page.click('aside button:has-text("Changelog & Update")');
+      await expect(page.locator(`text=${uniqueTitle}`).first()).toBeVisible({ timeout: 8000 });
+    } finally {
+      if (createdId) {
+        await request.put("/api/lms/content", {
+          data: { resource: "updates", action: "delete", id: createdId },
+        });
+      }
+      await request.post("/api/auth/logout");
+    }
+  });
+});

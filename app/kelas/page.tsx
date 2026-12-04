@@ -77,7 +77,7 @@ export default function MemberLmsPage() {
   const [styles, setStyles] = useState<StyleItem[]>(lmsStyles);
   const [kamus, setKamus] = useState<KamusItem[]>(lmsKamus);
   const [effects, setEffects] = useState<EffectItem[]>(lmsEffects);
-  const [updates] = useState<UpdateItem[]>(lmsUpdates);
+  const [updates, setUpdates] = useState<UpdateItem[]>(lmsUpdates);
   const [loadingData, setLoadingData] = useState(true);
 
   // User & Progress State
@@ -184,6 +184,9 @@ export default function MemberLmsPage() {
           }
           if (lmsJson.data.vfx && lmsJson.data.vfx.length > 0) {
             setEffects(lmsJson.data.vfx);
+          }
+          if (Array.isArray(lmsJson.data.updates)) {
+            setUpdates(lmsJson.data.updates);
           }
           if (lmsJson.data.progress) {
             setCompletedLessons(lmsJson.data.progress.completedLessons || []);
@@ -1852,16 +1855,16 @@ aturan:
         )}
 
         {/* ========================================================= */}
-        {/* TAB 8: CHANGELOG & ENGINE V2.3.0                          */}
+        {/* TAB 8: CHANGELOG & UPDATE                                 */}
         {/* ========================================================= */}
         {activeTab === "updates" && (
           <div style={{ maxWidth: "800px", margin: "0 auto", display: "grid", gap: "18px" }}>
             <div style={{ marginBottom: "8px" }}>
               <h2 style={{ fontSize: "24px", fontWeight: 800, letterSpacing: "-0.03em" }}>
-                Riwayat Rilis Engine DentsWeb Motion
+                Changelog &amp; Update DentsWeb Motion ({updates.length} Rilis)
               </h2>
               <p style={{ fontSize: "14px", color: "#555F6D" }}>
-                Pembaruan fitur studio, skill engine, dan perbaikan performa.
+                Pembaruan fitur studio, skill engine, kurikulum, dan perbaikan performa terbaru.
               </p>
             </div>
 

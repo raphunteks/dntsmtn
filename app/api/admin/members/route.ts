@@ -3,7 +3,9 @@ import {
   getAllUsers,
   saveUser,
   getOnlineLearners,
+  getMemberProfile,
   saveMemberProfile,
+  resetMemberDeviceSlot,
   findUserByEmail,
   deleteUserByEmail,
   sanitizeUserAccount,
@@ -32,16 +34,31 @@ export async function GET() {
     ]);
 
     const safeUsers = users.map(sanitizeUserAccount);
-    const activeCount = safeUsers.filter((u) => u.licenseStatus === "active").length;
-    const pendingCount = safeUsers.filter((u) => u.licenseStatus === "pending_payment").length;
+    const enrichedUsers = await Promise.all(
+      safeUsers.map(async (u) => {
+        const profile = await getMemberProfile(u.email);
+        const devices = Array.isArray(profile.devices) ? profile.devices : [];
+        return {
+          ...u,
+          devices,
+          activeDevicesCount: devices.filter(
+            (d) => d.os !== "Belum Ditautkan" && d.os !== "Belum Terdaftar"
+          ).length,
+          memberId: profile.memberId,
+        };
+      })
+    );
+
+    const activeCount = enrichedUsers.filter((u) => u.licenseStatus === "active").length;
+    const pendingCount = enrichedUsers.filter((u) => u.licenseStatus === "pending_payment").length;
 
     return NextResponse.json({
       ok: true,
       data: {
-        users: safeUsers,
+        users: enrichedUsers,
         learners,
         stats: {
-          totalMembers: safeUsers.length,
+          totalMembers: enrichedUsers.length,
           activeLicenses: activeCount,
           pendingPayments: pendingCount,
           onlineLearnersCount: learners.length,
@@ -53,8 +70,9 @@ export async function GET() {
       },
     });
   } catch (err: unknown) {
+    console.error("Error in GET /api/admin/members:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal memuat data member." },
+      { ok: false, message: "Gagal memuat data member." },
       { status: 500 }
     );
   }
@@ -241,6 +259,22 @@ export async function POST(req: Request) {
       });
     }
 
+    if (action === "reset_device") {
+      const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
+      if (!deviceId) {
+        return NextResponse.json(
+          { ok: false, message: "ID perangkat wajib diisi." },
+          { status: 400 }
+        );
+      }
+      const updatedProfile = await resetMemberDeviceSlot(cleanEmail, deviceId);
+      return NextResponse.json({
+        ok: true,
+        message: "Slot perangkat member berhasil direset.",
+        data: updatedProfile,
+      });
+    }
+
     if (action === "delete_member") {
       if (existing.role === "superadmin" || isAdminEmail(cleanEmail)) {
         return NextResponse.json(
@@ -257,8 +291,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: false, message: "Aksi tidak dikenali." }, { status: 400 });
   } catch (err: unknown) {
+    console.error("Error in POST /api/admin/members:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal memproses aksi member." },
+      { ok: false, message: "Gagal memproses aksi member." },
       { status: 500 }
     );
   }

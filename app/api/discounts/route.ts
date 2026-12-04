@@ -26,8 +26,9 @@ export async function GET(req: Request) {
     const discounts = await getAllDiscounts();
     return NextResponse.json({ ok: true, data: discounts });
   } catch (err: unknown) {
+    console.error("Error in GET /api/discounts:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal mengambil data kupon." },
+      { ok: false, message: "Gagal mengambil data kupon." },
       { status: 500 }
     );
   }
@@ -66,8 +67,9 @@ export async function POST(req: Request) {
       message: `Kupon ${coupon.code} (${coupon.discountPercent}%) berhasil disimpan di Upstash Redis.`,
     });
   } catch (err: unknown) {
+    console.error("Error in POST /api/discounts:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal menyimpan kupon diskon." },
+      { ok: false, message: "Gagal menyimpan kupon diskon." },
       { status: 500 }
     );
   }
@@ -87,8 +89,9 @@ export async function DELETE(req: Request) {
     await deleteDiscount(id);
     return NextResponse.json({ ok: true, message: "Kupon diskon berhasil dihapus." });
   } catch (err: unknown) {
+    console.error("Error in DELETE /api/discounts:", err);
     return NextResponse.json(
-      { ok: false, message: err instanceof Error ? err.message : "Gagal menghapus kupon." },
+      { ok: false, message: "Gagal menghapus kupon." },
       { status: 500 }
     );
   }

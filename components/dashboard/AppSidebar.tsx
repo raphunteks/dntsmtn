@@ -6,9 +6,7 @@ import {
   Home,
   Layers,
   Palette,
-  Monitor,
   Settings,
-  HelpCircle,
   Moon,
   Sun,
   LogOut,
@@ -16,29 +14,16 @@ import {
   PanelLeftOpen,
   ChevronDown,
   ChevronRight,
-  Video,
   Sparkles,
-  Database,
   DollarSign,
   Terminal,
   Film,
   History,
   BookA,
   User,
-  ExternalLink,
-  ShieldCheck,
   Check,
   Users,
   Tag,
-  Plus,
-  Zap,
-  LayoutGrid,
-  Upload,
-  Mic,
-  Folder,
-  Box,
-  BarChart2,
-  Server,
 } from "lucide-react";
 
 export interface AppSidebarProps {
@@ -126,16 +111,12 @@ export function AppSidebar({
   // Section accordion state (Default expanded so all tabs are accessible)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     utama: true,
-    produksi: true,
+    konten: true,
+    bisnis: true,
+    sistem: true,
     belajar: true,
     studio: true,
     engine: true,
-    administrasi: true,
-    pengaturan: true,
-    kontrol: true,
-    kurikulum: true,
-    ai: true,
-    cms: true,
   });
 
   const toggleSection = (key: string) => {
@@ -175,13 +156,13 @@ export function AppSidebar({
       title: "ENGINE & AKUN",
       key: "engine",
       items: [
-        { id: "updates", label: "Changelog v2.3.0", icon: History },
+        { id: "updates", label: "Changelog & Update", icon: History },
         { id: "akun", label: "Akun Saya", icon: User },
       ],
     },
   ];
 
-  // 2. SUPERADMIN SECTIONS (PERSIS GBR 1 & 2: UTAMA, PRODUKSI, BELAJAR, STUDIO, ENGINE DESKTOP, ADMINISTRASI (01-14), PENGATURAN)
+  // 2. SUPERADMIN SECTIONS (10-TAB BLUEPRINT: UTAMA, KONTEN LMS, MEMBER & BISNIS, LANDING & SISTEM)
   const superadminSections: NavSection[] = [
     {
       title: "UTAMA",
@@ -189,51 +170,30 @@ export function AppSidebar({
       items: [{ id: "beranda", label: "Beranda", icon: Home }],
     },
     {
-      title: "PRODUKSI",
-      key: "produksi",
+      title: "KONTEN LMS",
+      key: "konten",
       items: [
-        { id: "buat-konten", label: "Buat Konten", icon: Plus },
-        { id: "progress", label: "Progress", icon: Zap },
-        { id: "hasil", label: "Hasil", icon: LayoutGrid },
-        { id: "sosial-media", label: "Sosial Media", icon: Upload },
+        { id: "curriculum", label: "Kurikulum & Video", icon: Layers },
+        { id: "styles", label: "88 Styles Lab", icon: Palette },
+        { id: "prompts", label: "Prompts Vault", icon: Terminal },
+        { id: "kamus-vfx", label: "Kamus & VFX", icon: BookA },
+        { id: "updates", label: "Changelog & Update", icon: History },
       ],
     },
     {
-      title: "BELAJAR",
-      key: "belajar",
-      items: [
-        { id: "curriculum", label: "Kurikulum (25 Lesson)", icon: Layers },
-        { id: "kamus", label: "Kamus Motion", icon: BookA },
-      ],
-    },
-    {
-      title: "STUDIO",
-      key: "studio",
-      items: [
-        { id: "styles", label: "Katalog 88 Gaya", icon: Palette },
-        { id: "presets", label: "10 Studio Presets", icon: Mic },
-      ],
-    },
-    {
-      title: "ADMINISTRASI",
-      key: "administrasi",
+      title: "MEMBER & BISNIS",
+      key: "bisnis",
       items: [
         { id: "admin-members", label: "Member & Kantor Virtual", icon: Users },
-        { id: "discounts", label: "Kupon Diskon SumoPod", icon: Tag },
-        { id: "pricing", label: "Paket & Diskon", icon: DollarSign },
-        { id: "admin-licenses", label: "Lisensi & Device HWID", icon: Folder },
-        { id: "admin-workflows", label: "Pipeline Orchestrator", icon: Box },
-        { id: "googleai", label: "Google AI Toolkit", icon: Sparkles },
-        { id: "telemetry", label: "Upstash Redis Telemetri", icon: Database },
-        { id: "admin-system", label: "Sistem & Queue", icon: Server },
+        { id: "transactions", label: "Transaksi & Kupon", icon: DollarSign },
       ],
     },
     {
-      title: "PENGATURAN",
-      key: "pengaturan",
+      title: "LANDING & SISTEM",
+      key: "sistem",
       items: [
-        { id: "pengaturan", label: "Pengaturan", icon: Settings },
-        { id: "faqs", label: "Bantuan", icon: HelpCircle },
+        { id: "landing-cms", label: "Landing CMS (Harga & FAQ)", icon: Tag },
+        { id: "system", label: "Sistem & Integrasi", icon: Settings },
       ],
     },
   ];
@@ -249,9 +209,6 @@ export function AppSidebar({
     if (activeTab === id) return true;
     if (activeTab === "overview" && id === "beranda") return true;
     if (activeTab === "admin-curriculum" && id === "curriculum") return true;
-    if (activeTab === "admin-googleai" && id === "googleai") return true;
-    if (activeTab === "admin-telemetry" && id === "telemetry") return true;
-    if (activeTab === "admin-pricing" && id === "pricing") return true;
     return false;
   };
 
@@ -447,7 +404,7 @@ export function AppSidebar({
                       fontSize: "11px",
                       fontWeight: 800,
                       letterSpacing: "0.08em",
-                      color: section.key === "administrasi" || section.key === "kurikulum" || section.key === "ai" ? "#926315" : "var(--muted, #6B7280)",
+                      color: section.key === "bisnis" || section.key === "konten" ? "#926315" : "var(--muted, #6B7280)",
                       textTransform: "uppercase",
                     }}
                   >
