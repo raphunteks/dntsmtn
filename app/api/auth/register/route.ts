@@ -5,6 +5,7 @@ import {
   saveUser,
   saveMemberProfile,
   getPayment,
+  savePayment,
   type PaymentRecord,
   type UserAccount,
 } from "@/lib/storage";
@@ -97,6 +98,13 @@ export async function POST(req: Request) {
         );
       }
 
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(resolvedOrderId)) {
+        return NextResponse.json(
+          { ok: false, message: "Format nomor pesanan tidak valid." },
+          { status: 400 }
+        );
+      }
+
       payment = await getPayment(resolvedOrderId);
       if (!payment || payment.status !== "completed") {
         return NextResponse.json(
@@ -106,6 +114,16 @@ export async function POST(req: Request) {
               "Pembayaran QRIS untuk pesanan ini belum terverifikasi oleh SumoPod. Harap selesaikan pembayaran terlebih dahulu.",
           },
           { status: 402 }
+        );
+      }
+
+      if (payment.claimedAt) {
+        return NextResponse.json(
+          {
+            ok: false,
+            message: "Pesanan pembayaran ini sudah pernah diklaim untuk aktivasi akun.",
+          },
+          { status: 409 }
         );
       }
 
@@ -232,6 +250,15 @@ export async function POST(req: Request) {
         memberId: `DWM-${now.getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
         licenseType: "LIFETIME PRO · DENTSWEB REMOTION",
         joinedDate: formattedDate.slice(0, 10),
+      });
+    }
+
+    // Lock paid orderId permanently so it cannot be replayed/reused
+    if (payment) {
+      await savePayment({
+        ...payment,
+        claimedAt: new Date().toISOString(),
+        claimedByEmail: cleanEmail,
       });
     }
 

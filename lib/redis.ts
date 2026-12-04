@@ -60,6 +60,7 @@ export interface SumopodConfig {
   apiKey: string;
   apiUrl: string;
   webhookToken: string;
+  signingSecret: string;
   defaultPrice: number;
   allowSimulation: boolean;
 }
@@ -68,6 +69,7 @@ export function getSumopodConfig(): SumopodConfig {
   const apiKey = process.env.SUMOPOD_API_KEY?.trim() || "";
   const apiUrl = process.env.SUMOPOD_API_URL?.trim() || "https://api-pay.sumopod.com/api/v1";
   const webhookToken = process.env.SUMOPOD_WEBHOOK_TOKEN?.trim() || "";
+  const signingSecret = (process.env.SUMOPOD_SIGNING_SECRET || process.env.SUMOPOD_WEBHOOK_SECRET || "").trim();
   const parsedPrice = Number(process.env.DEFAULT_COURSE_PRICE || "149000");
   const defaultPrice = Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : 149000;
   const allowSimulation = process.env.SUMOPOD_ALLOW_SIMULATION === "true";
@@ -76,6 +78,7 @@ export function getSumopodConfig(): SumopodConfig {
     apiKey,
     apiUrl,
     webhookToken,
+    signingSecret,
     defaultPrice,
     allowSimulation,
   };

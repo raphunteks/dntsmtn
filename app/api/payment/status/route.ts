@@ -1,11 +1,16 @@
 import { NextResponse } from "next/server";
 import { getPayment, savePayment, incrementDiscountUsage } from "@/lib/storage";
 import { getSumopodConfig } from "@/lib/redis";
+import { sendTransactionalEmail } from "@/lib/mailer";
+import { renderPaymentSuccessEmail } from "@/lib/email-templates";
+
+const SAFE_ORDER_ID_REGEX = /^[A-Za-z0-9_-]{6,64}$/;
+const SAFE_PAYMENT_ID_REGEX = /^[A-Za-z0-9_-]{4,100}$/;
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const orderId = searchParams.get("orderId");
+    const orderId = (searchParams.get("orderId") || searchParams.get("order_id") || "").trim();
 
     if (!orderId) {
       return NextResponse.json(
@@ -14,10 +19,22 @@ export async function GET(req: Request) {
       );
     }
 
+    if (!SAFE_ORDER_ID_REGEX.test(orderId)) {
+      return NextResponse.json(
+        { ok: false, isPaid: false, message: "Format orderId tidak valid." },
+        { status: 400 }
+      );
+    }
+
     const payment = await getPayment(orderId);
     if (!payment) {
       return NextResponse.json(
-        { ok: false, isPaid: false, status: "not_found", message: "Data pesanan tidak ditemukan di database." },
+        {
+          ok: false,
+          isPaid: false,
+          status: "not_found",
+          message: "Data pesanan tidak ditemukan di database.",
+        },
         { status: 404 }
       );
     }
@@ -34,29 +51,59 @@ export async function GET(req: Request) {
         name: payment.customerName,
         phone: payment.customerPhone,
         paidAt: payment.paidAt,
+        claimed: Boolean(payment.claimedAt),
       });
     }
 
+    // Sync directly with SumoPod Payment API if still pending
     const sumopod = getSumopodConfig();
-    if (payment.paymentId && !payment.paymentId.startsWith("sumo_qris_") && sumopod.apiKey) {
+    if (
+      sumopod.apiKey &&
+      payment.paymentId &&
+      SAFE_PAYMENT_ID_REGEX.test(payment.paymentId) &&
+      !payment.paymentId.startsWith("sumo_qris_") &&
+      !payment.paymentId.startsWith("coupon_free_")
+    ) {
       try {
-        const sumopodCheck = await fetch(`${sumopod.apiUrl}/payments/${payment.paymentId}`, {
-          headers: { "X-Api-Key": sumopod.apiKey },
-        });
+        const sumopodCheck = await fetch(
+          `${sumopod.apiUrl}/payments/${encodeURIComponent(payment.paymentId)}`,
+          {
+            headers: { "X-Api-Key": sumopod.apiKey },
+          }
+        );
 
         if (sumopodCheck.ok) {
           const sumoData = await sumopodCheck.json();
-          if (sumoData.status === "completed" || sumoData.status === "success") {
+          const remoteStatus = String(sumoData.status || "").toLowerCase();
+          const remoteAmount = Number(sumoData.amount);
+          const amountValid = !Number.isFinite(remoteAmount) || remoteAmount >= payment.amount;
+
+          if ((remoteStatus === "completed" || remoteStatus === "success") && amountValid) {
             const paidAt = sumoData.paid_at || new Date().toISOString();
+
+            if (payment.couponCode) {
+              await incrementDiscountUsage(payment.couponCode);
+            }
+
             await savePayment({
               ...payment,
               status: "completed",
               paidAt,
             });
 
-            if (payment.couponCode) {
-              await incrementDiscountUsage(payment.couponCode);
-            }
+            const paymentEmail = renderPaymentSuccessEmail({
+              customerName: payment.customerName,
+              email: payment.email,
+              orderId: payment.orderId,
+              amount: payment.amount,
+              paidAt,
+            });
+            void sendTransactionalEmail({
+              to: payment.email,
+              subject: paymentEmail.subject,
+              html: paymentEmail.html,
+              text: paymentEmail.text,
+            });
 
             return NextResponse.json({
               ok: true,
@@ -69,11 +116,30 @@ export async function GET(req: Request) {
               name: payment.customerName,
               phone: payment.customerPhone,
               paidAt,
+              claimed: Boolean(payment.claimedAt),
+            });
+          }
+
+          if (remoteStatus === "failed" || remoteStatus === "expired") {
+            await savePayment({
+              ...payment,
+              status: remoteStatus,
+            });
+            return NextResponse.json({
+              ok: true,
+              isPaid: false,
+              status: remoteStatus,
+              orderId: payment.orderId,
+              amount: payment.amount,
+              message:
+                remoteStatus === "expired"
+                  ? "Invoice QRIS telah kedaluwarsa. Silakan buat pesanan baru."
+                  : "Pembayaran QRIS gagal. Silakan coba buat pesanan baru.",
             });
           }
         }
       } catch {
-        // Ignore transient external network errors and return local status
+        // Ignore transient external network errors and return current stored state
       }
     }
 
@@ -88,7 +154,11 @@ export async function GET(req: Request) {
   } catch (err: unknown) {
     console.error("Error in GET /api/payment/status:", err);
     return NextResponse.json(
-      { ok: false, isPaid: false, message: err instanceof Error ? err.message : "Terjadi kesalahan server." },
+      {
+        ok: false,
+        isPaid: false,
+        message: err instanceof Error ? err.message : "Terjadi kesalahan server.",
+      },
       { status: 500 }
     );
   }

@@ -82,6 +82,8 @@ export interface PaymentRecord {
   qrString?: string;
   createdAt: string;
   paidAt?: string;
+  claimedAt?: string;
+  claimedByEmail?: string;
 }
 
 export interface OnlineLearner {
